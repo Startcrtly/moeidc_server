@@ -1,5 +1,389 @@
 // Package application contains the auth context application layer
 package application
 
-// Auth context application layer placeholder
-// This will contain AuthService, JWTService, and SessionService
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"fmt"
+	"time"
+
+	"moeserver/contexts/auth/domain"
+	"moeserver/shared/infrastructure"
+	"moeserver/shared/domain"
+
+	"golang.org/x/crypto/bcrypt"
+)
+
+// AuthService 认证服务
+type AuthService struct {
+	sessionRepo          domain.SessionRepository
+	tokenBlacklistRepo   domain.TokenBlacklistRepository
+	jwtService           JWTService
+	uow                  infrastructure.UnitOfWork
+	eventBus             infrastructure.EventBus
+	cache                infrastructure.Cache
+}
+
+// NewAuthService 创建认证服务
+func NewAuthService(
+	sessionRepo domain.SessionRepository,
+	tokenBlacklistRepo domain.TokenBlacklistRepository,
+	jwtService JWTService,
+	uow infrastructure.UnitOfWork,
+	eventBus infrastructure.EventBus,
+	cache infrastructure.Cache,
+) *AuthService {
+	return &AuthService{
+		sessionRepo:        sessionRepo,
+		tokenBlacklistRepo: tokenBlacklistRepo,
+		jwtService:         jwtService,
+		uow:                uow,
+		eventBus:           eventBus,
+		cache:              cache,
+	}
+}
+
+// Login 用户登录
+func (s *AuthService) Login(ctx context.Context, request *LoginRequest) (*LoginResponse, error) {
+	// 验证请求
+	if err := request.Validate(); err != nil {
+		return nil, domain.NewValidationError(fmt.Sprintf("请求验证失败: %v", err))
+	}
+
+	// 开始工作单元
+	if err := s.uow.Begin(ctx); err != nil {
+		return nil, fmt.Errorf("无法启动工作单元: %w", err)
+	}
+
+	defer func() {
+		if r := recover(); r != nil {
+			s.uow.Rollback(ctx)
+			panic(r)
+		}
+	}()
+
+	// 这里需要调用用户上下文的服务来验证用户
+	// 暂时使用占位符逻辑
+	userID := "temp-user-id" // 这将通过用户上下文服务获取
+	username := request.Username
+	email := "temp@example.com" // 这将通过用户上下文服务获取
+	roles := []string{"User"}   // 这将通过RBAC上下文服务获取
+	permissions := []string{}   // 这将通过RBAC上下文服务获取
+
+	// 生成JWT令牌
+	expiresAt := time.Now().Add(24 * time.Hour) // 24小时过期
+	jwtToken, err := s.jwtService.GenerateToken(userID, username, email, roles, permissions, true, expiresAt)
+	if err != nil {
+		s.uow.Rollback(ctx)
+		return nil, fmt.Errorf("生成JWT令牌失败: %w", err)
+	}
+
+	// 生成会话ID
+	sessionID, err := s.generateSessionID()
+	if err != nil {
+		s.uow.Rollback(ctx)
+		return nil, fmt.Errorf("生成会话ID失败: %w", err)
+	}
+
+	// 创建客户端信息
+	clientInfo := &domain.ClientInfo{
+		IPAddress: request.ClientIP,
+		UserAgent: request.UserAgent,
+		DeviceID:  request.DeviceID,
+	}
+
+	// 创建会话
+	session, err := domain.NewSession(sessionID, userID, jwtToken, "", expiresAt, clientInfo)
+	if err != nil {
+		s.uow.Rollback(ctx)
+		return nil, fmt.Errorf("创建会话失败: %w", err)
+	}
+
+	// 保存会话
+	if err := s.sessionRepo.Save(ctx, session); err != nil {
+		s.uow.Rollback(ctx)
+		return nil, fmt.Errorf("保存会话失败: %w", err)
+	}
+
+	// 发布登录事件
+	loginEvent := domain.NewUserLoggedInEvent(userID, sessionID, request.ClientIP, request.UserAgent)
+	if err := s.eventBus.Publish(ctx, loginEvent); err != nil {
+		// 记录错误但不中断流程
+		fmt.Printf("发布登录事件失败: %v\n", err)
+	}
+
+	// 提交工作单元
+	if err := s.uow.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("提交工作单元失败: %w", err)
+	}
+
+	return &LoginResponse{
+		SessionID: sessionID,
+		User: &UserDTO{
+			ID:       userID,
+			Username: username,
+			Email:    email,
+			Roles:    roles,
+			IsActive: true,
+		},
+		ExpiresAt: expiresAt,
+	}, nil
+}
+
+// Logout 用户登出
+func (s *AuthService) Logout(ctx context.Context, sessionID string) error {
+	if sessionID == "" {
+		return domain.NewValidationError("会话ID不能为空")
+	}
+
+	// 开始工作单元
+	if err := s.uow.Begin(ctx); err != nil {
+		return fmt.Errorf("无法启动工作单元: %w", err)
+	}
+
+	defer func() {
+		if r := recover(); r != nil {
+			s.uow.Rollback(ctx)
+			panic(r)
+		}
+	}()
+
+	// 查找会话
+	session, err := s.sessionRepo.FindBySessionID(ctx, sessionID)
+	if err != nil {
+		s.uow.Rollback(ctx)
+		return domain.NewNotFoundError(fmt.Sprintf("会话未找到: %v", err))
+	}
+
+	// 将JWT token添加到黑名单
+	if err := s.AddTokenToBlacklist(ctx, session.JWTToken(), time.Until(session.ExpiresAt()), "logout"); err != nil {
+		fmt.Printf("将令牌添加到黑名单失败: %v\n", err)
+		// 不因黑名单添加失败而中断登出流程
+	}
+
+	// 使会话失效
+	if err := session.Invalidate(); err != nil {
+		s.uow.Rollback(ctx)
+		return fmt.Errorf("使会话失效失败: %w", err)
+	}
+
+	// 保存会话
+	if err := s.sessionRepo.Save(ctx, session); err != nil {
+		s.uow.Rollback(ctx)
+		return fmt.Errorf("保存会话失败: %w", err)
+	}
+
+	// 发布登出事件
+	logoutEvent := domain.NewUserLoggedOutEvent(session.UserID(), sessionID, "user_logout")
+	if err := s.eventBus.Publish(ctx, logoutEvent); err != nil {
+		fmt.Printf("发布登出事件失败: %v\n", err)
+	}
+
+	// 提交工作单元
+	if err := s.uow.Commit(ctx); err != nil {
+		return fmt.Errorf("提交工作单元失败: %w", err)
+	}
+
+	return nil
+}
+
+// ValidateSession 验证会话
+func (s *AuthService) ValidateSession(ctx context.Context, sessionID string) (*SessionInfo, error) {
+	if sessionID == "" {
+		return nil, domain.NewUnauthorizedError("会话ID不能为空")
+	}
+
+	// 查找会话
+	session, err := s.sessionRepo.FindBySessionID(ctx, sessionID)
+	if err != nil {
+		return nil, domain.NewUnauthorizedError("无效的会话")
+	}
+
+	// 检查会话是否有效
+	if !session.IsValid() {
+		return nil, domain.NewUnauthorizedError("会话已过期或无效")
+	}
+
+	// 验证JWT令牌
+	claims, err := s.jwtService.ValidateToken(session.JWTToken())
+	if err != nil {
+		return nil, domain.NewUnauthorizedError("无效的JWT令牌")
+	}
+
+	// 检查令牌是否在黑名单中
+	isBlacklisted, err := s.IsTokenBlacklisted(ctx, session.JWTToken())
+	if err != nil {
+		return nil, fmt.Errorf("检查令牌黑名单失败: %w", err)
+	}
+	if isBlacklisted {
+		return nil, domain.NewUnauthorizedError("令牌已被列入黑名单")
+	}
+
+	return &SessionInfo{
+		SessionID: session.SessionID(),
+		User: &UserDTO{
+			ID:       claims.UserID,
+			Username: claims.Username,
+			Email:    claims.Email,
+			Roles:    claims.Roles,
+			IsActive: claims.IsActive,
+		},
+		JWTToken:  session.JWTToken(),
+		ExpiresAt: session.ExpiresAt(),
+		Claims:    claims,
+	}, nil
+}
+
+// RefreshSession 刷新会话
+func (s *AuthService) RefreshSession(ctx context.Context, sessionID string) (*SessionInfo, error) {
+	if sessionID == "" {
+		return nil, domain.NewValidationError("会话ID不能为空")
+	}
+
+	// 开始工作单元
+	if err := s.uow.Begin(ctx); err != nil {
+		return nil, fmt.Errorf("无法启动工作单元: %w", err)
+	}
+
+	defer func() {
+		if r := recover(); r != nil {
+			s.uow.Rollback(ctx)
+			panic(r)
+		}
+	}()
+
+	// 查找会话
+	session, err := s.sessionRepo.FindBySessionID(ctx, sessionID)
+	if err != nil {
+		s.uow.Rollback(ctx)
+		return nil, domain.NewUnauthorizedError("无效的会话")
+	}
+
+	// 验证当前JWT令牌
+	claims, err := s.jwtService.ValidateToken(session.JWTToken())
+	if err != nil {
+		s.uow.Rollback(ctx)
+		return nil, domain.NewUnauthorizedError("无效的JWT令牌")
+	}
+
+	// 生成新的JWT令牌
+	newExpiresAt := time.Now().Add(24 * time.Hour)
+	newJWTToken, err := s.jwtService.GenerateToken(
+		claims.UserID, 
+		claims.Username, 
+		claims.Email, 
+		claims.Roles, 
+		claims.Permissions, 
+		claims.IsActive, 
+		newExpiresAt,
+	)
+	if err != nil {
+		s.uow.Rollback(ctx)
+		return nil, fmt.Errorf("生成新的JWT令牌失败: %w", err)
+	}
+
+	// 刷新会话
+	if err := session.RefreshJWTToken(newJWTToken, newExpiresAt); err != nil {
+		s.uow.Rollback(ctx)
+		return nil, fmt.Errorf("刷新会话失败: %w", err)
+	}
+
+	// 保存会话
+	if err := s.sessionRepo.Save(ctx, session); err != nil {
+		s.uow.Rollback(ctx)
+		return nil, fmt.Errorf("保存会话失败: %w", err)
+	}
+
+	// 提交工作单元
+	if err := s.uow.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("提交工作单元失败: %w", err)
+	}
+
+	return &SessionInfo{
+		SessionID: session.SessionID(),
+		User: &UserDTO{
+			ID:       claims.UserID,
+			Username: claims.Username,
+			Email:    claims.Email,
+			Roles:    claims.Roles,
+			IsActive: claims.IsActive,
+		},
+		JWTToken:  session.JWTToken(),
+		ExpiresAt: session.ExpiresAt(),
+	}, nil
+}
+
+// AddTokenToBlacklist 将JWT token添加到黑名单
+func (s *AuthService) AddTokenToBlacklist(ctx context.Context, tokenString string, expiration time.Duration, reason string) error {
+	// 创建AuthToken值对象来获取哈希
+	authToken, err := domain.NewJWTToken(tokenString, time.Now().Add(expiration))
+	if err != nil {
+		return fmt.Errorf("创建AuthToken失败: %w", err)
+	}
+
+	// 添加到黑名单
+	return s.tokenBlacklistRepo.AddToBlacklist(ctx, authToken.Hash(), time.Now().Add(expiration), reason)
+}
+
+// IsTokenBlacklisted 检查JWT token是否在黑名单中
+func (s *AuthService) IsTokenBlacklisted(ctx context.Context, tokenString string) (bool, error) {
+	// 创建AuthToken值对象来获取哈希
+	authToken, err := domain.NewJWTToken(tokenString, time.Now().Add(time.Hour))
+	if err != nil {
+		return false, fmt.Errorf("创建AuthToken失败: %w", err)
+	}
+
+	return s.tokenBlacklistRepo.IsBlacklisted(ctx, authToken.Hash())
+}
+
+// GetUserSessions 获取用户的所有会话
+func (s *AuthService) GetUserSessions(ctx context.Context, userID string) ([]*SessionDTO, error) {
+	sessions, err := s.sessionRepo.FindByUserID(ctx, userID)
+	if err != nil {
+		return nil, fmt.Errorf("查找用户会话失败: %w", err)
+	}
+
+	sessionDTOs := make([]*SessionDTO, len(sessions))
+	for i, session := range sessions {
+		sessionDTOs[i] = &SessionDTO{
+			SessionID: session.SessionID(),
+			ClientInfo: ClientInfo{
+				IPAddress: session.ClientInfo().IPAddress,
+				UserAgent: session.ClientInfo().UserAgent,
+				DeviceID:  session.ClientInfo().DeviceID,
+			},
+			ExpiresAt: session.ExpiresAt(),
+			IsActive:  session.IsActive(),
+			CreatedAt: session.CreatedAt(),
+		}
+	}
+
+	return sessionDTOs, nil
+}
+
+// InvalidateUserSessions 使用户的所有会话失效
+func (s *AuthService) InvalidateUserSessions(ctx context.Context, userID string) error {
+	return s.sessionRepo.InvalidateSessionsByUserID(ctx, userID)
+}
+
+// CleanupExpiredSessions 清理过期会话
+func (s *AuthService) CleanupExpiredSessions(ctx context.Context) error {
+	return s.sessionRepo.DeleteExpiredSessions(ctx)
+}
+
+// CleanupExpiredBlacklistEntries 清理过期的黑名单条目
+func (s *AuthService) CleanupExpiredBlacklistEntries(ctx context.Context) error {
+	return s.tokenBlacklistRepo.CleanupExpiredEntries(ctx)
+}
+
+// 私有方法
+
+// generateSessionID 生成会话ID
+func (s *AuthService) generateSessionID() (string, error) {
+	bytes := make([]byte, 32)
+	if _, err := rand.Read(bytes); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(bytes), nil
+}
