@@ -1,5 +1,329 @@
 // Package infrastructure contains the auth context infrastructure layer
 package infrastructure
 
-// Auth context infrastructure layer placeholder
-// This will contain SessionRepository implementations and JWT infrastructure
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"moeserver/contexts/auth/domain"
+	shareddomain "moeserver/shared/domain"
+
+	"gorm.io/gorm"
+)
+
+// SessionRepository 会话仓储实现
+type SessionRepository struct {
+	db *gorm.DB
+}
+
+// SessionModel 会话数据模型
+type SessionModel struct {
+	ID           string `gorm:"primaryKey;type:varchar(36)"`
+	SessionID    string `gorm:"uniqueIndex;type:varchar(64);not null"`
+	UserID       string `gorm:"index;type:varchar(36);not null"`
+	JWTToken     string `gorm:"type:text;not null"`
+	RefreshToken string `gorm:"type:text"`
+	ExpiresAt    int64  `gorm:"type:bigint;not null"` // Unix时间戳
+	IsActive     bool   `gorm:"default:true"`
+	ClientIP     string `gorm:"type:varchar(45)"`
+	UserAgent    string `gorm:"type:text"`
+	DeviceID     string `gorm:"type:varchar(100)"`
+	CreatedAt    int64  `gorm:"autoCreateTime:milli"`
+	UpdatedAt    int64  `gorm:"autoUpdateTime:milli"`
+}
+
+// TableName 指定表名
+func (SessionModel) TableName() string {
+	return "auth_sessions"
+}
+
+// NewSessionRepository 创建会话仓储
+func NewSessionRepository(db *gorm.DB) *SessionRepository {
+	return &SessionRepository{
+		db: db,
+	}
+}
+
+// 确保SessionRepository实现了domain.SessionRepository接口
+var _ domain.SessionRepository = (*SessionRepository)(nil)
+
+// Save 保存会话
+func (r *SessionRepository) Save(ctx context.Context, session *domain.Session) error {
+	model := r.domainToModel(session)
+
+	// 检查是否存在
+	var existing SessionModel
+	err := r.db.WithContext(ctx).Where("id = ?", model.ID).First(&existing).Error
+
+	if err == gorm.ErrRecordNotFound {
+		// 创建新记录
+		if createErr := r.db.WithContext(ctx).Create(model).Error; createErr != nil {
+			return fmt.Errorf("failed to create session: %w", createErr)
+		}
+	} else if err != nil {
+		return fmt.Errorf("failed to check existing session: %w", err)
+	} else {
+		// 更新现有记录
+		if updateErr := r.db.WithContext(ctx).Model(&existing).Updates(model).Error; updateErr != nil {
+			return fmt.Errorf("failed to update session: %w", updateErr)
+		}
+	}
+
+	return nil
+}
+
+// FindByID 根据ID查找会话
+func (r *SessionRepository) FindByID(ctx context.Context, id string) (*domain.Session, error) {
+	var model SessionModel
+	err := r.db.WithContext(ctx).Where("id = ?", id).First(&model).Error
+
+	if err == gorm.ErrRecordNotFound {
+		return nil, shareddomain.NewNotFoundError("session")
+	}
+
+	if err != nil {
+		return nil, fmt.Errorf("failed to find session by ID: %w", err)
+	}
+
+	return r.modelToDomain(&model)
+}
+
+// FindBySessionID 根据会话ID查找会话
+func (r *SessionRepository) FindBySessionID(ctx context.Context, sessionID string) (*domain.Session, error) {
+	var model SessionModel
+	err := r.db.WithContext(ctx).Where("session_id = ?", sessionID).First(&model).Error
+
+	if err == gorm.ErrRecordNotFound {
+		return nil, shareddomain.NewNotFoundError("session")
+	}
+
+	if err != nil {
+		return nil, fmt.Errorf("failed to find session by session ID: %w", err)
+	}
+
+	return r.modelToDomain(&model)
+}
+
+// FindByUserID 根据用户ID查找所有会话
+func (r *SessionRepository) FindByUserID(ctx context.Context, userID string) ([]*domain.Session, error) {
+	var models []SessionModel
+	err := r.db.WithContext(ctx).Where("user_id = ?", userID).
+		Order("created_at DESC").
+		Find(&models).Error
+
+	if err != nil {
+		return nil, fmt.Errorf("failed to find sessions by user ID: %w", err)
+	}
+
+	sessions := make([]*domain.Session, len(models))
+	for i, model := range models {
+		session, err := r.modelToDomain(&model)
+		if err != nil {
+			return nil, fmt.Errorf("failed to convert model to domain: %w", err)
+		}
+		sessions[i] = session
+	}
+
+	return sessions, nil
+}
+
+// FindActiveByUserID 根据用户ID查找活跃会话
+func (r *SessionRepository) FindActiveByUserID(ctx context.Context, userID string) ([]*domain.Session, error) {
+	var models []SessionModel
+	now := time.Now().UnixMilli()
+
+	err := r.db.WithContext(ctx).Where("user_id = ? AND is_active = ? AND expires_at > ?", userID, true, now).
+		Order("created_at DESC").
+		Find(&models).Error
+
+	if err != nil {
+		return nil, fmt.Errorf("failed to find active sessions by user ID: %w", err)
+	}
+
+	sessions := make([]*domain.Session, len(models))
+	for i, model := range models {
+		session, err := r.modelToDomain(&model)
+		if err != nil {
+			return nil, fmt.Errorf("failed to convert model to domain: %w", err)
+		}
+		sessions[i] = session
+	}
+
+	return sessions, nil
+}
+
+// Delete 删除会话
+func (r *SessionRepository) Delete(ctx context.Context, id string) error {
+	result := r.db.WithContext(ctx).Delete(&SessionModel{}, "id = ?", id)
+
+	if result.Error != nil {
+		return fmt.Errorf("failed to delete session: %w", result.Error)
+	}
+
+	if result.RowsAffected == 0 {
+		return shareddomain.NewNotFoundError("session")
+	}
+
+	return nil
+}
+
+// DeleteExpiredSessions 删除过期会话
+func (r *SessionRepository) DeleteExpiredSessions(ctx context.Context) error {
+	now := time.Now().UnixMilli()
+	result := r.db.WithContext(ctx).Where("expires_at <= ?", now).Delete(&SessionModel{})
+
+	if result.Error != nil {
+		return fmt.Errorf("failed to delete expired sessions: %w", result.Error)
+	}
+
+	return nil
+}
+
+// DeleteByUserID 删除用户的所有会话
+func (r *SessionRepository) DeleteByUserID(ctx context.Context, userID string) error {
+	result := r.db.WithContext(ctx).Where("user_id = ?", userID).Delete(&SessionModel{})
+
+	if result.Error != nil {
+		return fmt.Errorf("failed to delete sessions by user ID: %w", result.Error)
+	}
+
+	return nil
+}
+
+// InvalidateSessionsByUserID 使用户的所有会话失效
+func (r *SessionRepository) InvalidateSessionsByUserID(ctx context.Context, userID string) error {
+	result := r.db.WithContext(ctx).Model(&SessionModel{}).
+		Where("user_id = ? AND is_active = ?", userID, true).
+		Update("is_active", false)
+
+	if result.Error != nil {
+		return fmt.Errorf("failed to invalidate sessions by user ID: %w", result.Error)
+	}
+
+	return nil
+}
+
+// CountActiveSessions 统计活跃会话数量
+func (r *SessionRepository) CountActiveSessions(ctx context.Context) (int64, error) {
+	var count int64
+	now := time.Now().UnixMilli()
+
+	err := r.db.WithContext(ctx).Model(&SessionModel{}).
+		Where("is_active = ? AND expires_at > ?", true, now).
+		Count(&count).Error
+
+	if err != nil {
+		return 0, fmt.Errorf("failed to count active sessions: %w", err)
+	}
+
+	return count, nil
+}
+
+// CountActiveSessionsByUserID 统计用户的活跃会话数量
+func (r *SessionRepository) CountActiveSessionsByUserID(ctx context.Context, userID string) (int64, error) {
+	var count int64
+	now := time.Now().UnixMilli()
+
+	err := r.db.WithContext(ctx).Model(&SessionModel{}).
+		Where("user_id = ? AND is_active = ? AND expires_at > ?", userID, true, now).
+		Count(&count).Error
+
+	if err != nil {
+		return 0, fmt.Errorf("failed to count active sessions by user ID: %w", err)
+	}
+
+	return count, nil
+}
+
+// FindAll 查找所有会话
+func (r *SessionRepository) FindAll(ctx context.Context) ([]*domain.Session, error) {
+	var models []SessionModel
+	err := r.db.WithContext(ctx).Find(&models).Error
+	if err != nil {
+		return nil, fmt.Errorf("failed to find all sessions: %w", err)
+	}
+
+	sessions := make([]*domain.Session, len(models))
+	for i, model := range models {
+		session, err := r.modelToDomain(&model)
+		if err != nil {
+			return nil, fmt.Errorf("failed to convert model to domain: %w", err)
+		}
+		sessions[i] = session
+	}
+
+	return sessions, nil
+}
+
+// Count 统计会话总数
+func (r *SessionRepository) Count(ctx context.Context) (int64, error) {
+	var count int64
+	err := r.db.WithContext(ctx).Model(&SessionModel{}).Count(&count).Error
+	if err != nil {
+		return 0, fmt.Errorf("failed to count sessions: %w", err)
+	}
+	return count, nil
+}
+
+// Exists 检查会话是否存在
+func (r *SessionRepository) Exists(ctx context.Context, id string) (bool, error) {
+	if id == "" {
+		return false, fmt.Errorf("id cannot be empty")
+	}
+
+	var count int64
+	err := r.db.WithContext(ctx).Model(&SessionModel{}).Where("id = ?", id).Count(&count).Error
+	if err != nil {
+		return false, fmt.Errorf("failed to check session existence: %w", err)
+	}
+
+	return count > 0, nil
+}
+
+// domainToModel 将领域对象转换为数据模型
+func (r *SessionRepository) domainToModel(session *domain.Session) *SessionModel {
+	model := &SessionModel{
+		ID:           session.ID(),
+		SessionID:    session.SessionID(),
+		UserID:       session.UserID(),
+		JWTToken:     session.JWTToken(),
+		RefreshToken: session.RefreshToken(),
+		ExpiresAt:    session.ExpiresAt().UnixMilli(),
+		IsActive:     session.IsActive(),
+	}
+
+	// 设置客户端信息
+	if clientInfo := session.ClientInfo(); clientInfo != nil {
+		model.ClientIP = clientInfo.IPAddress
+		model.UserAgent = clientInfo.UserAgent
+		model.DeviceID = clientInfo.DeviceID
+	}
+
+	return model
+}
+
+// modelToDomain 将数据模型转换为领域对象
+func (r *SessionRepository) modelToDomain(model *SessionModel) (*domain.Session, error) {
+	// 创建客户端信息
+	clientInfo := &domain.ClientInfo{
+		IPAddress: model.ClientIP,
+		UserAgent: model.UserAgent,
+		DeviceID:  model.DeviceID,
+	}
+
+	// 转换过期时间
+	expiresAt := time.UnixMilli(model.ExpiresAt)
+
+	// 重建会话对象
+	return domain.ReconstructSession(
+		model.ID,
+		model.SessionID,
+		model.UserID,
+		model.JWTToken,
+		model.RefreshToken,
+		expiresAt,
+		model.IsActive,
+		clientInfo,
+	), nil
+}

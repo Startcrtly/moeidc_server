@@ -9,20 +9,18 @@ import (
 	"time"
 
 	"moeserver/contexts/auth/domain"
+	shareddomain "moeserver/shared/domain"
 	"moeserver/shared/infrastructure"
-	"moeserver/shared/domain"
-
-	"golang.org/x/crypto/bcrypt"
 )
 
 // AuthService 认证服务
 type AuthService struct {
-	sessionRepo          domain.SessionRepository
-	tokenBlacklistRepo   domain.TokenBlacklistRepository
-	jwtService           JWTService
-	uow                  infrastructure.UnitOfWork
-	eventBus             infrastructure.EventBus
-	cache                infrastructure.Cache
+	sessionRepo        domain.SessionRepository
+	tokenBlacklistRepo domain.TokenBlacklistRepository
+	jwtService         JWTService
+	uow                infrastructure.UnitOfWork
+	eventBus           infrastructure.EventBus
+	cache              infrastructure.Cache
 }
 
 // NewAuthService 创建认证服务
@@ -48,7 +46,7 @@ func NewAuthService(
 func (s *AuthService) Login(ctx context.Context, request *LoginRequest) (*LoginResponse, error) {
 	// 验证请求
 	if err := request.Validate(); err != nil {
-		return nil, domain.NewValidationError(fmt.Sprintf("请求验证失败: %v", err))
+		return nil, shareddomain.NewValidationError(fmt.Sprintf("请求验证失败: %v", err))
 	}
 
 	// 开始工作单元
@@ -134,7 +132,7 @@ func (s *AuthService) Login(ctx context.Context, request *LoginRequest) (*LoginR
 // Logout 用户登出
 func (s *AuthService) Logout(ctx context.Context, sessionID string) error {
 	if sessionID == "" {
-		return domain.NewValidationError("会话ID不能为空")
+		return shareddomain.NewValidationError("会话ID不能为空")
 	}
 
 	// 开始工作单元
@@ -153,7 +151,7 @@ func (s *AuthService) Logout(ctx context.Context, sessionID string) error {
 	session, err := s.sessionRepo.FindBySessionID(ctx, sessionID)
 	if err != nil {
 		s.uow.Rollback(ctx)
-		return domain.NewNotFoundError(fmt.Sprintf("会话未找到: %v", err))
+		return shareddomain.NewNotFoundError(fmt.Sprintf("会话未找到: %v", err))
 	}
 
 	// 将JWT token添加到黑名单
@@ -191,24 +189,24 @@ func (s *AuthService) Logout(ctx context.Context, sessionID string) error {
 // ValidateSession 验证会话
 func (s *AuthService) ValidateSession(ctx context.Context, sessionID string) (*SessionInfo, error) {
 	if sessionID == "" {
-		return nil, domain.NewUnauthorizedError("会话ID不能为空")
+		return nil, shareddomain.NewUnauthorizedError("会话ID不能为空")
 	}
 
 	// 查找会话
 	session, err := s.sessionRepo.FindBySessionID(ctx, sessionID)
 	if err != nil {
-		return nil, domain.NewUnauthorizedError("无效的会话")
+		return nil, shareddomain.NewUnauthorizedError("无效的会话")
 	}
 
 	// 检查会话是否有效
 	if !session.IsValid() {
-		return nil, domain.NewUnauthorizedError("会话已过期或无效")
+		return nil, shareddomain.NewUnauthorizedError("会话已过期或无效")
 	}
 
 	// 验证JWT令牌
 	claims, err := s.jwtService.ValidateToken(session.JWTToken())
 	if err != nil {
-		return nil, domain.NewUnauthorizedError("无效的JWT令牌")
+		return nil, shareddomain.NewUnauthorizedError("无效的JWT令牌")
 	}
 
 	// 检查令牌是否在黑名单中
@@ -217,7 +215,7 @@ func (s *AuthService) ValidateSession(ctx context.Context, sessionID string) (*S
 		return nil, fmt.Errorf("检查令牌黑名单失败: %w", err)
 	}
 	if isBlacklisted {
-		return nil, domain.NewUnauthorizedError("令牌已被列入黑名单")
+		return nil, shareddomain.NewUnauthorizedError("令牌已被列入黑名单")
 	}
 
 	return &SessionInfo{
@@ -238,7 +236,7 @@ func (s *AuthService) ValidateSession(ctx context.Context, sessionID string) (*S
 // RefreshSession 刷新会话
 func (s *AuthService) RefreshSession(ctx context.Context, sessionID string) (*SessionInfo, error) {
 	if sessionID == "" {
-		return nil, domain.NewValidationError("会话ID不能为空")
+		return nil, shareddomain.NewValidationError("会话ID不能为空")
 	}
 
 	// 开始工作单元
@@ -257,25 +255,25 @@ func (s *AuthService) RefreshSession(ctx context.Context, sessionID string) (*Se
 	session, err := s.sessionRepo.FindBySessionID(ctx, sessionID)
 	if err != nil {
 		s.uow.Rollback(ctx)
-		return nil, domain.NewUnauthorizedError("无效的会话")
+		return nil, shareddomain.NewUnauthorizedError("无效的会话")
 	}
 
 	// 验证当前JWT令牌
 	claims, err := s.jwtService.ValidateToken(session.JWTToken())
 	if err != nil {
 		s.uow.Rollback(ctx)
-		return nil, domain.NewUnauthorizedError("无效的JWT令牌")
+		return nil, shareddomain.NewUnauthorizedError("无效的JWT令牌")
 	}
 
 	// 生成新的JWT令牌
 	newExpiresAt := time.Now().Add(24 * time.Hour)
 	newJWTToken, err := s.jwtService.GenerateToken(
-		claims.UserID, 
-		claims.Username, 
-		claims.Email, 
-		claims.Roles, 
-		claims.Permissions, 
-		claims.IsActive, 
+		claims.UserID,
+		claims.Username,
+		claims.Email,
+		claims.Roles,
+		claims.Permissions,
+		claims.IsActive,
 		newExpiresAt,
 	)
 	if err != nil {
