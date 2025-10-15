@@ -2,20 +2,28 @@ package infrastructure
 
 import (
 	"context"
-	"reflect"
 	"time"
 
 	"moeserver/shared/domain"
 )
 
-// Repository 基础仓储接口
+// Repository 通用仓储接口，支持泛型
 type Repository[T domain.AggregateRoot] interface {
+	// 基础CRUD操作
 	Save(ctx context.Context, aggregate T) error
 	FindByID(ctx context.Context, id string) (T, error)
 	Delete(ctx context.Context, id string) error
 	FindAll(ctx context.Context) ([]T, error)
 	Count(ctx context.Context) (int64, error)
 	Exists(ctx context.Context, id string) (bool, error)
+
+	// 批量操作
+	SaveBatch(ctx context.Context, aggregates []T) error
+	DeleteBatch(ctx context.Context, ids []string) error
+
+	// 查询支持
+	FindByIDs(ctx context.Context, ids []string) ([]T, error)
+	FindWithPagination(ctx context.Context, offset, limit int) ([]T, error)
 }
 
 // UnitOfWork 工作单元接口
@@ -32,23 +40,6 @@ type UnitOfWork interface {
 	GetDirtyEntities() []domain.AggregateRoot
 	GetDeletedEntities() []domain.AggregateRoot
 	Clear()
-}
-
-// EventBus 事件总线接口
-type EventBus interface {
-	Publish(ctx context.Context, event domain.DomainEvent) error
-	PublishBatch(ctx context.Context, events []domain.DomainEvent) error
-	Subscribe(eventType reflect.Type, handler EventHandler) error
-	SubscribeAsync(eventType reflect.Type, handler EventHandler) error
-	Unsubscribe(eventType reflect.Type, handler EventHandler) error
-	Start(ctx context.Context) error
-	Stop(ctx context.Context) error
-}
-
-// EventHandler 事件处理器接口
-type EventHandler interface {
-	Handle(ctx context.Context, event domain.DomainEvent) error
-	Name() string
 }
 
 // Cache 缓存接口

@@ -3,6 +3,7 @@ package infrastructure
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -56,7 +57,7 @@ func (r *SessionRepository) Save(ctx context.Context, session *domain.Session) e
 	var existing SessionModel
 	err := r.db.WithContext(ctx).Where("id = ?", model.ID).First(&existing).Error
 
-	if err == gorm.ErrRecordNotFound {
+	if errors.Is(err, gorm.ErrRecordNotFound) {
 		// 创建新记录
 		if createErr := r.db.WithContext(ctx).Create(model).Error; createErr != nil {
 			return fmt.Errorf("failed to create session: %w", createErr)
@@ -78,7 +79,7 @@ func (r *SessionRepository) FindByID(ctx context.Context, id string) (*domain.Se
 	var model SessionModel
 	err := r.db.WithContext(ctx).Where("id = ?", id).First(&model).Error
 
-	if err == gorm.ErrRecordNotFound {
+	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, shareddomain.NewNotFoundError("session")
 	}
 
@@ -94,7 +95,7 @@ func (r *SessionRepository) FindBySessionID(ctx context.Context, sessionID strin
 	var model SessionModel
 	err := r.db.WithContext(ctx).Where("session_id = ?", sessionID).First(&model).Error
 
-	if err == gorm.ErrRecordNotFound {
+	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, shareddomain.NewNotFoundError("session")
 	}
 
@@ -279,6 +280,88 @@ func (r *SessionRepository) Exists(ctx context.Context, id string) (bool, error)
 	}
 
 	return count > 0, nil
+}
+
+// SaveBatch 批量保存会话
+func (r *SessionRepository) SaveBatch(ctx context.Context, sessions []*domain.Session) error {
+	if len(sessions) == 0 {
+		return nil
+	}
+
+	models := make([]*SessionModel, len(sessions))
+	for i, session := range sessions {
+		models[i] = r.domainToModel(session)
+	}
+
+	// 使用批量插入或更新
+	if err := r.db.WithContext(ctx).Save(models).Error; err != nil {
+		return fmt.Errorf("failed to save sessions batch: %w", err)
+	}
+
+	return nil
+}
+
+// DeleteBatch 批量删除会话
+func (r *SessionRepository) DeleteBatch(ctx context.Context, ids []string) error {
+	if len(ids) == 0 {
+		return nil
+	}
+
+	result := r.db.WithContext(ctx).Where("id IN ?", ids).Delete(&SessionModel{})
+	if result.Error != nil {
+		return fmt.Errorf("failed to delete sessions batch: %w", result.Error)
+	}
+
+	return nil
+}
+
+// FindByIDs 根据ID列表查找会话
+func (r *SessionRepository) FindByIDs(ctx context.Context, ids []string) ([]*domain.Session, error) {
+	if len(ids) == 0 {
+		return []*domain.Session{}, nil
+	}
+
+	var models []SessionModel
+	err := r.db.WithContext(ctx).Where("id IN ?", ids).Find(&models).Error
+	if err != nil {
+		return nil, fmt.Errorf("failed to find sessions by IDs: %w", err)
+	}
+
+	sessions := make([]*domain.Session, len(models))
+	for i, model := range models {
+		session, err := r.modelToDomain(&model)
+		if err != nil {
+			return nil, fmt.Errorf("failed to convert model to domain: %w", err)
+		}
+		sessions[i] = session
+	}
+
+	return sessions, nil
+}
+
+// FindWithPagination 分页查找会话
+func (r *SessionRepository) FindWithPagination(ctx context.Context, offset, limit int) ([]*domain.Session, error) {
+	var models []SessionModel
+	err := r.db.WithContext(ctx).
+		Offset(offset).
+		Limit(limit).
+		Order("created_at DESC").
+		Find(&models).Error
+
+	if err != nil {
+		return nil, fmt.Errorf("failed to find sessions with pagination: %w", err)
+	}
+
+	sessions := make([]*domain.Session, len(models))
+	for i, model := range models {
+		session, err := r.modelToDomain(&model)
+		if err != nil {
+			return nil, fmt.Errorf("failed to convert model to domain: %w", err)
+		}
+		sessions[i] = session
+	}
+
+	return sessions, nil
 }
 
 // domainToModel 将领域对象转换为数据模型

@@ -111,33 +111,33 @@ type EventMetadata struct {
 
 // EnrichedDomainEvent 增强的领域事件（包含元数据）
 type EnrichedDomainEvent struct {
-	DomainEvent
+	Event
 	Metadata *EventMetadata `json:"metadata,omitempty"`
 }
 
 // NewEnrichedDomainEvent 创建增强的领域事件
-func NewEnrichedDomainEvent(event DomainEvent, metadata *EventMetadata) *EnrichedDomainEvent {
+func NewEnrichedDomainEvent(event Event, metadata *EventMetadata) *EnrichedDomainEvent {
 	return &EnrichedDomainEvent{
-		DomainEvent: event,
-		Metadata:    metadata,
+		Event:    event,
+		Metadata: metadata,
 	}
 }
 
 // EventStore 事件存储接口
 type EventStore interface {
-	SaveEvents(aggregateID string, events []DomainEvent, expectedVersion int) error
-	GetEvents(aggregateID string) ([]DomainEvent, error)
-	GetEventsFromVersion(aggregateID string, version int) ([]DomainEvent, error)
+	SaveEvents(aggregateID string, events []Event, expectedVersion int) error
+	GetEvents(aggregateID string) ([]Event, error)
+	GetEventsFromVersion(aggregateID string, version int) ([]Event, error)
 }
 
 // EventPublisher 事件发布器接口
 type EventPublisher interface {
-	Publish(events ...DomainEvent) error
-	PublishAsync(events ...DomainEvent) error
+	Publish(events ...Event) error
+	PublishAsync(events ...Event) error
 }
 
 // EventHandler 事件处理器接口
 type EventHandler interface {
-	Handle(event DomainEvent) error
+	Handle(event Event) error
 	CanHandle(eventType string) bool
 }

@@ -73,10 +73,10 @@ func (p *RBACServiceProvider) Register(container Container) error {
 		cfg *config.Config,
 	) *persistence.CacheConsistencyMonitor {
 		config := &persistence.CacheConsistencyConfig{
-			ValidationInterval:     30 * time.Second,  // 默认值
-			BatchSize:              100,               // 默认值
-			InconsistencyThreshold: 10,                // 默认值
-			AutoRepair:             true,              // 默认值
+			ValidationInterval:     30 * time.Second, // 默认值
+			BatchSize:              100,              // 默认值
+			InconsistencyThreshold: 10,               // 默认值
+			AutoRepair:             true,             // 默认值
 			ValidationTimeout:      5 * time.Second,  // 默认值
 			EnableMonitoring:       cfg.RBAC.Cache.Enabled,
 		}
@@ -93,10 +93,10 @@ func (p *RBACServiceProvider) Register(container Container) error {
 		cfg *config.Config,
 	) *persistence.AsyncCachePreloader {
 		config := &persistence.PreloaderConfig{
-			WorkerCount:    4,                    // 默认值
-			QueueSize:      1000,                 // 默认值
-			PreloadTimeout: 30 * time.Second,    // 默认值
-			BatchSize:      50,                   // 默认值
+			WorkerCount:    4,                // 默认值
+			QueueSize:      1000,             // 默认值
+			PreloadTimeout: 30 * time.Second, // 默认值
+			BatchSize:      50,               // 默认值
 			Strategy: persistence.PreloadStrategy{
 				PreloadUserPermissions:        true,  // 默认值
 				PreloadRolePermissions:        true,  // 默认值
@@ -105,7 +105,7 @@ func (p *RBACServiceProvider) Register(container Container) error {
 				EnableSmartPrediction:         false, // 默认值
 			},
 			EnablePreload:  cfg.RBAC.PreloadCache,
-			WarmupInterval: 1 * time.Hour,        // 默认值
+			WarmupInterval: 1 * time.Hour, // 默认值
 		}
 		return persistence.NewAsyncCachePreloader(cache, repo, config)
 	})

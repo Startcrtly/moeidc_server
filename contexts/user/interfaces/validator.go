@@ -1,6 +1,7 @@
 package interfaces
 
 import (
+	"errors"
 	"fmt"
 	"reflect"
 	"strings"
@@ -34,7 +35,8 @@ func NewRequestValidator() *RequestValidator {
 // ValidateStruct 验证结构体
 func (rv *RequestValidator) ValidateStruct(s interface{}) error {
 	if err := rv.validator.Struct(s); err != nil {
-		if validationErrors, ok := err.(validator.ValidationErrors); ok {
+		var validationErrors validator.ValidationErrors
+		if errors.As(err, &validationErrors) {
 			return rv.formatValidationErrors(validationErrors)
 		}
 		return err

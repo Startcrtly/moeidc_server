@@ -1,0 +1,27 @@
+package infrastructure
+
+import (
+	"time"
+)
+
+// Config 配置接口
+type Config interface {
+	GetString(key string) string
+	GetInt(key string) int
+	GetBool(key string) bool
+	GetDuration(key string) time.Duration
+	GetFloat64(key string) float64
+	GetStringSlice(key string) []string
+	Set(key string, value interface{})
+	IsSet(key string) bool
+}
+
+// DomainService 领域服务接口
+type DomainService interface {
+	// 领域服务的基础方法
+}
+
+// ApplicationService 应用服务接口
+type ApplicationService interface {
+	// 应用服务的基础方法
+}

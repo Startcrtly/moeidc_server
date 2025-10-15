@@ -7,7 +7,7 @@ import (
 
 // ConfigManager 配置管理器接口
 type ConfigManager interface {
-	// 获取配置值
+	// Get 获取配置值
 	Get(key string) (any, error)
 	GetString(key string) (string, error)
 	GetInt(key string) (int, error)
@@ -15,22 +15,22 @@ type ConfigManager interface {
 	GetDuration(key string) (time.Duration, error)
 	GetStringSlice(key string) ([]string, error)
 
-	// 设置配置值
+	// Set 设置配置值
 	Set(key string, value any) error
 
-	// 检查配置是否存在
+	// Exists 检查配置是否存在
 	Exists(key string) bool
 
-	// 获取所有配置
+	// GetAll 获取所有配置
 	GetAll() map[string]any
 
-	// 重载配置
+	// Reload 重载配置
 	Reload() error
 
-	// 监听配置变化
+	// Watch 监听配置变化
 	Watch(ctx context.Context, callback ConfigChangeCallback) error
 
-	// 验证配置
+	// Validate 验证配置
 	Validate() error
 }
 

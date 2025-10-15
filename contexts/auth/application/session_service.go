@@ -108,7 +108,10 @@ func (s *SessionService) InvalidateSession(ctx context.Context, sessionID string
 
 	defer func() {
 		if r := recover(); r != nil {
-			s.uow.Rollback(ctx)
+			err := s.uow.Rollback(ctx)
+			if err != nil {
+				return
+			}
 			panic(r)
 		}
 	}()
@@ -116,19 +119,28 @@ func (s *SessionService) InvalidateSession(ctx context.Context, sessionID string
 	// 查找会话
 	session, err := s.sessionRepo.FindBySessionID(ctx, sessionID)
 	if err != nil {
-		s.uow.Rollback(ctx)
+		err := s.uow.Rollback(ctx)
+		if err != nil {
+			return err
+		}
 		return fmt.Errorf("查找会话失败: %w", err)
 	}
 
 	// 使会话失效
 	if err := session.Invalidate(); err != nil {
-		s.uow.Rollback(ctx)
+		err := s.uow.Rollback(ctx)
+		if err != nil {
+			return err
+		}
 		return fmt.Errorf("使会话失效失败: %w", err)
 	}
 
 	// 保存会话
 	if err := s.sessionRepo.Save(ctx, session); err != nil {
-		s.uow.Rollback(ctx)
+		err := s.uow.Rollback(ctx)
+		if err != nil {
+			return err
+		}
 		return fmt.Errorf("保存会话失败: %w", err)
 	}
 
@@ -154,7 +166,10 @@ func (s *SessionService) ExtendSession(ctx context.Context, sessionID string, ne
 
 	defer func() {
 		if r := recover(); r != nil {
-			s.uow.Rollback(ctx)
+			err := s.uow.Rollback(ctx)
+			if err != nil {
+				return
+			}
 			panic(r)
 		}
 	}()
@@ -162,19 +177,28 @@ func (s *SessionService) ExtendSession(ctx context.Context, sessionID string, ne
 	// 查找会话
 	session, err := s.sessionRepo.FindBySessionID(ctx, sessionID)
 	if err != nil {
-		s.uow.Rollback(ctx)
+		err := s.uow.Rollback(ctx)
+		if err != nil {
+			return err
+		}
 		return fmt.Errorf("查找会话失败: %w", err)
 	}
 
 	// 延长会话
 	if err := session.ExtendExpiration(newExpiresAt); err != nil {
-		s.uow.Rollback(ctx)
+		err := s.uow.Rollback(ctx)
+		if err != nil {
+			return err
+		}
 		return fmt.Errorf("延长会话失败: %w", err)
 	}
 
 	// 保存会话
 	if err := s.sessionRepo.Save(ctx, session); err != nil {
-		s.uow.Rollback(ctx)
+		err := s.uow.Rollback(ctx)
+		if err != nil {
+			return err
+		}
 		return fmt.Errorf("保存会话失败: %w", err)
 	}
 

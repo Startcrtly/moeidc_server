@@ -1,151 +1,130 @@
 package infrastructure
 
 import (
-	"fmt"
-
-	"moeserver/contexts/rbac/application"
-	"moeserver/contexts/rbac/domain"
-	sharedInfra "moeserver/shared/infrastructure"
-
-	"gorm.io/gorm"
+	"moeserver/shared/infrastructure"
 )
 
-// RBACServiceProvider RBAC服务提供者
+// RBACServiceProvider RBAC上下文服务提供者
 type RBACServiceProvider struct {
-	db     *gorm.DB
-	cache  sharedInfra.Cache
-	logger sharedInfra.Logger
+	*infrastructure.BaseServiceProvider
 }
 
 // NewRBACServiceProvider 创建RBAC服务提供者
-func NewRBACServiceProvider(db *gorm.DB, cache sharedInfra.Cache, logger sharedInfra.Logger) *RBACServiceProvider {
+func NewRBACServiceProvider() *RBACServiceProvider {
 	return &RBACServiceProvider{
-		db:     db,
-		cache:  cache,
-		logger: logger,
+		BaseServiceProvider: infrastructure.NewBaseServiceProvider("rbac", "RBAC context service provider"),
 	}
 }
 
-// ProvideRBACRepository 提供RBAC仓储
-func (p *RBACServiceProvider) ProvideRBACRepository() domain.RBACRepository {
-	return NewRBACRepository(p.db)
-}
+// Register 注册RBAC上下文相关服务
+func (p *RBACServiceProvider) Register(c infrastructure.Container) error {
+	// 注册RBAC仓储 - 暂时注释掉，等待具体实现
+	// err := c.RegisterSingleton("rbac.rbac_repository", func(db *gorm.DB) domain.RBACRepository {
+	// 	return persistence.NewRBACRepository(db)
+	// })
+	// if err != nil {
+	// 	return fmt.Errorf("failed to register RBAC repository: %w", err)
+	// }
 
-// ProvidePermissionCacheRepository 提供权限缓存仓储
-func (p *RBACServiceProvider) ProvidePermissionCacheRepository() application.PermissionCacheRepository {
-	return NewPermissionCacheRepository(p.cache)
-}
+	// 注册权限缓存 - 暂时注释掉，等待具体实现
+	// err = c.RegisterSingleton("rbac.permission_cache", func(
+	// 	cache infrastructure.Cache,
+	// 	config infrastructure.Config,
+	// ) application.PermissionCacheRepository {
+	// 	cacheConfig := &application.PermissionCacheConfig{
+	// 		KeyPrefix:          config.GetString("rbac.cache.key_prefix"),
+	// 		UserPermissionsTTL: config.GetDuration("rbac.cache.user_permissions_ttl"),
+	// 		RolePermissionsTTL: config.GetDuration("rbac.cache.role_permissions_ttl"),
+	// 	}
+	// 	return application.NewPermissionCache(cache, cacheConfig)
+	// })
+	// if err != nil {
+	// 	return fmt.Errorf("failed to register permission cache: %w", err)
+	// }
 
-// ProvideAuditRepository 提供审计仓储
-func (p *RBACServiceProvider) ProvideAuditRepository() application.AuditRepository {
-	return NewAuditRepository(p.db)
-}
+	// 注册审计日志服务 - 暂时注释掉，等待具体实现
+	// err = c.RegisterSingleton("rbac.audit_logger", func(
+	// 	db *gorm.DB,
+	// 	config infrastructure.Config,
+	// 	logger infrastructure.Logger,
+	// ) application.AuditLogger {
+	// 	auditConfig := &application.AuditLoggerConfig{
+	// 		EnableAsync:   config.GetBool("rbac.audit.enable_async"),
+	// 		BatchSize:     config.GetInt("rbac.audit.batch_size"),
+	// 		FlushInterval: config.GetDuration("rbac.audit.flush_interval"),
+	// 		RetentionDays: config.GetInt("rbac.audit.retention_days"),
+	// 		QueueSize:     config.GetInt("rbac.audit.queue_size"),
+	// 		MaxRetries:    config.GetInt("rbac.audit.max_retries"),
+	// 		RetryDelay:    config.GetDuration("rbac.audit.retry_delay"),
+	// 	}
+	// 	return application.NewRBACAuditLogger(db, auditConfig, logger)
+	// })
+	// if err != nil {
+	// 	return fmt.Errorf("failed to register audit logger: %w", err)
+	// }
 
-// ProvideAuditLogger 提供审计日志
-func (p *RBACServiceProvider) ProvideAuditLogger() application.AuditLogger {
-	auditRepo := p.ProvideAuditRepository()
-	return NewAuditLogger(p.logger, auditRepo)
-}
+	// 注册角色服务 - 暂时注释掉，等待具体实现
+	// err = c.RegisterSingleton("rbac.role_service", func(
+	// 	rbacRepo domain.RBACRepository,
+	// ) application.RoleService {
+	// 	return application.NewRoleService(rbacRepo)
+	// })
+	// if err != nil {
+	// 	return fmt.Errorf("failed to register role service: %w", err)
+	// }
 
-// ProvideAuthorizationService 提供权限验证服务
-func (p *RBACServiceProvider) ProvideAuthorizationService() application.AuthorizationService {
-	rbacRepo := p.ProvideRBACRepository()
-	cacheRepo := p.ProvidePermissionCacheRepository()
-	auditLogger := p.ProvideAuditLogger()
+	// 注册权限服务 - 暂时注释掉，等待具体实现
+	// err = c.RegisterSingleton("rbac.permission_service", func(
+	// 	rbacRepo domain.RBACRepository,
+	// ) application.PermissionService {
+	// 	return application.NewPermissionService(rbacRepo)
+	// })
+	// if err != nil {
+	// 	return fmt.Errorf("failed to register permission service: %w", err)
+	// }
 
-	return application.NewAuthorizationService(rbacRepo, cacheRepo, auditLogger)
-}
+	// 注册用户角色服务 - 暂时注释掉，等待具体实现
+	// err = c.RegisterSingleton("rbac.user_role_service", func(
+	// 	rbacRepo domain.RBACRepository,
+	// ) application.UserRoleService {
+	// 	return application.NewUserRoleService(rbacRepo)
+	// })
+	// if err != nil {
+	// 	return fmt.Errorf("failed to register user role service: %w", err)
+	// }
 
-// ProvideRoleService 提供角色服务
-func (p *RBACServiceProvider) ProvideRoleService() application.RoleService {
-	rbacRepo := p.ProvideRBACRepository()
-	return application.NewRoleService(rbacRepo)
-}
+	// 注册授权服务 - 暂时注释掉，等待具体实现
+	// err = c.RegisterSingleton("rbac.authorization_service", func(
+	// 	rbacRepo domain.RBACRepository,
+	// 	cache application.PermissionCacheRepository,
+	// 	auditLogger application.AuditLogger,
+	// ) application.AuthorizationService {
+	// 	return application.NewAuthorizationService(rbacRepo, cache, auditLogger)
+	// })
+	// if err != nil {
+	// 	return fmt.Errorf("failed to register authorization service: %w", err)
+	// }
 
-// ProvidePermissionService 提供权限服务
-func (p *RBACServiceProvider) ProvidePermissionService() application.PermissionService {
-	rbacRepo := p.ProvideRBACRepository()
-	return application.NewPermissionService(rbacRepo)
-}
-
-// ProvideUserRoleService 提供用户角色服务
-func (p *RBACServiceProvider) ProvideUserRoleService() application.UserRoleService {
-	rbacRepo := p.ProvideRBACRepository()
-	return application.NewUserRoleService(rbacRepo)
-}
-
-// ProvideRBACApplicationService 提供RBAC应用服务
-func (p *RBACServiceProvider) ProvideRBACApplicationService() application.RBACApplicationService {
-	authorizationService := p.ProvideAuthorizationService()
-	roleService := p.ProvideRoleService()
-	permissionService := p.ProvidePermissionService()
-	userRoleService := p.ProvideUserRoleService()
-	rbacRepo := p.ProvideRBACRepository()
-	cacheRepo := p.ProvidePermissionCacheRepository()
-	auditLogger := p.ProvideAuditLogger()
-
-	return application.NewRBACApplicationService(
-		authorizationService,
-		roleService,
-		permissionService,
-		userRoleService,
-		rbacRepo,
-		cacheRepo,
-		auditLogger,
-	)
-}
-
-// RegisterServices 注册所有RBAC服务
-func (p *RBACServiceProvider) RegisterServices() map[string]interface{} {
-	services := make(map[string]interface{})
-
-	// 基础设施层服务
-	services["rbac.repository"] = p.ProvideRBACRepository()
-	services["rbac.cache_repository"] = p.ProvidePermissionCacheRepository()
-	services["rbac.audit_repository"] = p.ProvideAuditRepository()
-	services["rbac.audit_logger"] = p.ProvideAuditLogger()
-
-	// 应用层服务
-	services["rbac.authorization_service"] = p.ProvideAuthorizationService()
-	services["rbac.role_service"] = p.ProvideRoleService()
-	services["rbac.permission_service"] = p.ProvidePermissionService()
-	services["rbac.user_role_service"] = p.ProvideUserRoleService()
-	services["rbac.application_service"] = p.ProvideRBACApplicationService()
-
-	return services
-}
-
-// GetServiceNames 获取服务名称列表
-func (p *RBACServiceProvider) GetServiceNames() []string {
-	return []string{
-		"rbac.repository",
-		"rbac.cache_repository",
-		"rbac.audit_repository",
-		"rbac.audit_logger",
-		"rbac.authorization_service",
-		"rbac.role_service",
-		"rbac.permission_service",
-		"rbac.user_role_service",
-		"rbac.application_service",
-	}
-}
-
-// ValidateServices 验证服务配置
-func (p *RBACServiceProvider) ValidateServices() error {
-	if p.db == nil {
-		return fmt.Errorf("database connection is required")
-	}
-	if p.cache == nil {
-		return fmt.Errorf("cache connection is required")
-	}
-	if p.logger == nil {
-		return fmt.Errorf("logger is required")
-	}
 	return nil
 }
 
-// Cleanup 清理资源
-func (p *RBACServiceProvider) Cleanup() error {
-	// 这里可以添加清理逻辑，比如关闭连接等
+// Boot 启动RBAC上下文服务
+func (p *RBACServiceProvider) Boot(c infrastructure.Container) error {
+	// 暂时没有需要启动的服务
+	// 启动审计日志服务 - 暂时注释掉，等待具体实现
+	// var auditLogger application.AuditLogger
+	// if err := c.Resolve("rbac.audit_logger", &auditLogger); err != nil {
+	// 	return fmt.Errorf("failed to resolve audit logger: %w", err)
+	// }
+
+	// // 如果审计日志服务支持启动，则启动它
+	// if startable, ok := auditLogger.(interface {
+	// 	Start(context.Context) error
+	// }); ok {
+	// 	if err := startable.Start(context.Background()); err != nil {
+	// 		return fmt.Errorf("failed to start audit logger: %w", err)
+	// 	}
+	// }
+
 	return nil
 }

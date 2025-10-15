@@ -3,6 +3,7 @@ package infrastructure
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -57,7 +58,7 @@ func (r *UserRepository) Save(ctx context.Context, user *domain.User) error {
 	var existing UserModel
 	err := r.db.WithContext(ctx).Where("id = ?", model.ID).First(&existing).Error
 
-	if err == gorm.ErrRecordNotFound {
+	if errors.Is(err, gorm.ErrRecordNotFound) {
 		// 创建新记录
 		if createErr := r.db.WithContext(ctx).Create(model).Error; createErr != nil {
 			return fmt.Errorf("failed to create user: %w", createErr)
@@ -87,7 +88,7 @@ func (r *UserRepository) FindByID(ctx context.Context, id string) (*domain.User,
 	var model UserModel
 	err := r.db.WithContext(ctx).Where("id = ?", id).First(&model).Error
 
-	if err == gorm.ErrRecordNotFound {
+	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, sharedDomain.NewNotFoundError("user")
 	}
 
@@ -116,7 +117,7 @@ func (r *UserRepository) FindByUsername(ctx context.Context, username string) (*
 	var model UserModel
 	err := r.db.WithContext(ctx).Where("username = ?", username).First(&model).Error
 
-	if err == gorm.ErrRecordNotFound {
+	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, sharedDomain.NewNotFoundError("user")
 	}
 
@@ -146,7 +147,7 @@ func (r *UserRepository) FindByEmail(ctx context.Context, email string) (*domain
 	var model UserModel
 	err := r.db.WithContext(ctx).Where("email = ?", email).First(&model).Error
 
-	if err == gorm.ErrRecordNotFound {
+	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, sharedDomain.NewNotFoundError("user")
 	}
 
@@ -252,6 +253,84 @@ func (r *UserRepository) Exists(ctx context.Context, id string) (bool, error) {
 	}
 
 	return count > 0, nil
+}
+
+// SaveBatch 批量保存用户
+func (r *UserRepository) SaveBatch(ctx context.Context, users []*domain.User) error {
+	if len(users) == 0 {
+		return nil
+	}
+
+	models := make([]*UserModel, len(users))
+	for i, user := range users {
+		models[i] = r.domainToModel(user)
+	}
+
+	// 使用事务批量保存
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		for _, model := range models {
+			var existing UserModel
+			err := tx.Where("id = ?", model.ID).First(&existing).Error
+
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				// 创建新记录
+				if createErr := tx.Create(model).Error; createErr != nil {
+					return fmt.Errorf("failed to create user %s: %w", model.ID, createErr)
+				}
+			} else if err != nil {
+				return fmt.Errorf("failed to check existing user %s: %w", model.ID, err)
+			} else {
+				// 更新现有记录
+				if updateErr := tx.Model(&existing).Updates(model).Error; updateErr != nil {
+					return fmt.Errorf("failed to update user %s: %w", model.ID, updateErr)
+				}
+			}
+		}
+		return nil
+	})
+}
+
+// DeleteBatch 批量删除用户
+func (r *UserRepository) DeleteBatch(ctx context.Context, ids []string) error {
+	if len(ids) == 0 {
+		return nil
+	}
+
+	result := r.db.WithContext(ctx).Delete(&UserModel{}, "id IN ?", ids)
+	if result.Error != nil {
+		return fmt.Errorf("failed to delete users: %w", result.Error)
+	}
+
+	// 清除缓存
+	for _, id := range ids {
+		r.clearUserCache(ctx, id)
+	}
+
+	return nil
+}
+
+// FindByIDs 根据ID列表查找用户
+func (r *UserRepository) FindByIDs(ctx context.Context, ids []string) ([]*domain.User, error) {
+	if len(ids) == 0 {
+		return []*domain.User{}, nil
+	}
+
+	var models []UserModel
+	err := r.db.WithContext(ctx).Where("id IN ?", ids).Find(&models).Error
+	if err != nil {
+		return nil, fmt.Errorf("failed to find users by IDs: %w", err)
+	}
+
+	users := make([]*domain.User, len(models))
+	for i, model := range models {
+		user, err := r.modelToDomain(&model)
+		if err != nil {
+			return nil, fmt.Errorf("failed to convert model to domain: %w", err)
+		}
+		users[i] = user
+	}
+
+	return users, nil
 }
 
 // domainToModel 将领域对象转换为数据模型

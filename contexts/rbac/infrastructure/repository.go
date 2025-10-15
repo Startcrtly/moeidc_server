@@ -2,6 +2,7 @@ package infrastructure
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -36,7 +37,7 @@ func (r *RBACRepository) SaveRole(ctx context.Context, role *domain.Role) error 
 		var existing RoleModel
 		err := tx.Where("id = ?", model.ID).First(&existing).Error
 
-		if err == gorm.ErrRecordNotFound {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
 			// 创建新记录
 			if createErr := tx.Create(model).Error; createErr != nil {
 				return fmt.Errorf("failed to create role: %w", createErr)
@@ -78,7 +79,7 @@ func (r *RBACRepository) FindRoleByID(ctx context.Context, id *domain.RoleID) (*
 	var model RoleModel
 	err := r.db.WithContext(ctx).Where("id = ?", id.Value()).First(&model).Error
 
-	if err == gorm.ErrRecordNotFound {
+	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, sharedDomain.NewNotFoundError("role")
 	}
 
@@ -94,7 +95,7 @@ func (r *RBACRepository) FindRoleByName(ctx context.Context, name string) (*doma
 	var model RoleModel
 	err := r.db.WithContext(ctx).Where("name = ?", name).First(&model).Error
 
-	if err == gorm.ErrRecordNotFound {
+	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, sharedDomain.NewNotFoundError("role")
 	}
 
@@ -215,7 +216,7 @@ func (r *RBACRepository) SaveRoles(ctx context.Context, roles []*domain.Role) er
 			var existing RoleModel
 			err := tx.Where("id = ?", model.ID).First(&existing).Error
 
-			if err == gorm.ErrRecordNotFound {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
 				if createErr := tx.Create(model).Error; createErr != nil {
 					return fmt.Errorf("failed to create role %s: %w", model.ID, createErr)
 				}
@@ -349,7 +350,7 @@ func (r *RBACRepository) SavePermission(ctx context.Context, permission *domain.
 	var existing PermissionModel
 	err := r.db.WithContext(ctx).Where("id = ?", model.ID).First(&existing).Error
 
-	if err == gorm.ErrRecordNotFound {
+	if errors.Is(err, gorm.ErrRecordNotFound) {
 		// 创建新记录
 		if createErr := r.db.WithContext(ctx).Create(model).Error; createErr != nil {
 			return fmt.Errorf("failed to create permission: %w", createErr)
@@ -371,7 +372,7 @@ func (r *RBACRepository) FindPermissionByID(ctx context.Context, id *domain.Perm
 	var model PermissionModel
 	err := r.db.WithContext(ctx).Where("id = ?", id.Value()).First(&model).Error
 
-	if err == gorm.ErrRecordNotFound {
+	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, sharedDomain.NewNotFoundError("permission")
 	}
 
@@ -387,7 +388,7 @@ func (r *RBACRepository) FindPermissionByCode(ctx context.Context, code *domain.
 	var model PermissionModel
 	err := r.db.WithContext(ctx).Where("code = ?", code.Value()).First(&model).Error
 
-	if err == gorm.ErrRecordNotFound {
+	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, sharedDomain.NewNotFoundError("permission")
 	}
 
@@ -461,7 +462,7 @@ func (r *RBACRepository) FindPermissionsByResourceAndAction(ctx context.Context,
 	var model PermissionModel
 	err := r.db.WithContext(ctx).Where("resource = ? AND action = ?", string(resource), string(action)).First(&model).Error
 
-	if err == gorm.ErrRecordNotFound {
+	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, sharedDomain.NewNotFoundError("permission")
 	}
 
@@ -488,7 +489,7 @@ func (r *RBACRepository) SavePermissions(ctx context.Context, permissions []*dom
 			var existing PermissionModel
 			err := tx.Where("id = ?", model.ID).First(&existing).Error
 
-			if err == gorm.ErrRecordNotFound {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
 				if createErr := tx.Create(model).Error; createErr != nil {
 					return fmt.Errorf("failed to create permission %s: %w", model.ID, createErr)
 				}
@@ -983,7 +984,10 @@ func (r *RBACRepository) WithTransaction(ctx context.Context, fn func(ctx contex
 
 	defer func() {
 		if r := recover(); r != nil {
-			tx.Rollback()
+			err := tx.Rollback()
+			if err != nil {
+				return
+			}
 			panic(r)
 		}
 	}()

@@ -4,21 +4,20 @@ import (
 	"context"
 	"fmt"
 	"log"
-	"net/http"
 	"os"
-	"os/signal"
-	"syscall"
+	"sync"
 	"time"
 
-	"moeserver/internal/application"
-	"moeserver/internal/infrastructure/auth"
+	authInfra "moeserver/contexts/auth/infrastructure"
+	rbacInfra "moeserver/contexts/rbac/infrastructure"
+	userInfra "moeserver/contexts/user/infrastructure"
 	"moeserver/internal/infrastructure/config"
 	"moeserver/internal/infrastructure/logging"
 	"moeserver/internal/infrastructure/persistence"
-	httpInterface "moeserver/internal/interfaces/http"
+	sharedInfra "moeserver/shared/infrastructure"
 
-	"github.com/gin-gonic/gin"
 	"github.com/joho/godotenv"
+	"gorm.io/gorm"
 )
 
 func main() {
@@ -27,87 +26,50 @@ func main() {
 		log.Printf("Warning: Could not load .env file: %v", err)
 	}
 
-	// 创建上下文
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-
-	// 初始化配置
+	// 初始化配置和日志
 	cfg := initConfig()
-
-	// 初始化日志
 	logger := initLogger(cfg)
 	logger.Info("Starting moeserver API Server")
 
-	// 初始化数据库
-	db := initDatabase(cfg, logger)
-
-	// 初始化服务
-	services := initServices(cfg, logger, db)
-
-	// 初始化HTTP服务器
-	server := initHTTPServer(cfg, logger, services)
-
-	// 启动服务器
-	go func() {
-		logger.Info("Starting server", logging.NewField("address", server.Addr))
-		if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			logger.Error("Server failed to start", logging.NewField("error", err.Error()))
-			os.Exit(1)
-		}
-	}()
-
-	// 等待中断信号
-	quit := make(chan os.Signal, 1)
-	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
-
-	select {
-	case <-quit:
-		logger.Info("Shutdown signal received")
-	case <-ctx.Done():
-		logger.Info("Context cancelled")
+	// 构建并运行应用程序
+	app, err := buildApplication(cfg, logger)
+	if err != nil {
+		logger.Error("Failed to build application", logging.NewField("error", err.Error()))
+		os.Exit(1)
 	}
 
-	// 优雅关闭
-	logger.Info("Shutting down server...")
-	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer shutdownCancel()
-
-	// 关闭审计日志系统
-	if services.AuditLogger != nil {
-		if shutdownable, ok := services.AuditLogger.(interface {
-			Shutdown(context.Context) error
-		}); ok {
-			if err := shutdownable.Shutdown(shutdownCtx); err != nil {
-				logger.Error("Failed to shutdown audit logger", logging.NewField("error", err.Error()))
-			} else {
-				logger.Info("Audit logger shutdown completed")
-			}
-		}
+	// 运行应用程序
+	if err := app.Run(); err != nil {
+		logger.Error("Application failed", logging.NewField("error", err.Error()))
+		os.Exit(1)
 	}
+}
 
-	if err := server.Shutdown(shutdownCtx); err != nil {
-		logger.Error("Server forced to shutdown", logging.NewField("error", err.Error()))
-	}
-
-	logger.Info("Server exited")
+// buildApplication 构建应用程序
+func buildApplication(cfg *config.Config, logger logging.Logger) (*sharedInfra.DefaultApplication, error) {
+	return sharedInfra.NewApplicationBuilder().
+		WithConfig(&ConfigAdapter{cfg: cfg}).
+		WithLogger(&LoggerAdapter{logger: logger}).
+		AddServiceProvider(sharedInfra.NewCommunicationServiceProvider()).
+		AddServiceProvider(authInfra.NewAuthServiceProvider()).
+		AddServiceProvider(userInfra.NewUserServiceProvider()).
+		AddServiceProvider(rbacInfra.NewRBACServiceProvider()).
+		ConfigureServices(func(container sharedInfra.Container) error {
+			return configureInfrastructureServices(container, cfg, logger)
+		}).
+		Build()
 }
 
 // initConfig 初始化配置
 func initConfig() *config.Config {
 	cfg := &config.Config{}
-
-	// 应用默认值
 	cfg.ApplyDefaults()
-
-	// 应用环境变量
 	cfg.ApplyEnvironmentVariables()
-
 	return cfg
 }
 
 // initLogger 初始化日志
 func initLogger(cfg *config.Config) logging.Logger {
-	// 转换日志级别
 	var level logging.LogLevel
 	switch cfg.Logger.Level {
 	case "debug":
@@ -122,7 +84,6 @@ func initLogger(cfg *config.Config) logging.Logger {
 		level = logging.InfoLevel
 	}
 
-	// 转换配置
 	zapConfig := &logging.ZapLoggerConfig{
 		Level:      level,
 		Format:     cfg.Logger.Format,
@@ -141,34 +102,263 @@ func initLogger(cfg *config.Config) logging.Logger {
 	return logger
 }
 
-// initDatabase 初始化数据库
-func initDatabase(cfg *config.Config, logger logging.Logger) *persistence.Database {
-	db, err := persistence.NewDatabase(cfg.Database)
+// ConfigAdapter 配置适配器
+type ConfigAdapter struct {
+	cfg      *config.Config
+	defaults map[string]interface{}
+}
+
+func (c *ConfigAdapter) initDefaults() {
+	if c.defaults == nil {
+		c.defaults = map[string]interface{}{
+			"event_bus.worker_count": 4,
+			"event_bus.queue_size":   1000,
+			"event_bus.async":        true,
+		}
+	}
+}
+
+func (c *ConfigAdapter) GetString(key string) string {
+	c.initDefaults()
+	switch key {
+	case "auth.jwt.secret_key":
+		return c.cfg.Auth.JWT.SecretKey
+	case "auth.jwt.issuer":
+		return c.cfg.Auth.JWT.Issuer
+	case "rbac.cache.key_prefix":
+		return c.cfg.RBAC.Cache.KeyPrefix
+	default:
+		if val, ok := c.defaults[key].(string); ok {
+			return val
+		}
+		return ""
+	}
+}
+
+func (c *ConfigAdapter) GetInt(key string) int {
+	c.initDefaults()
+	switch key {
+	case "rbac.audit.batch_size":
+		return c.cfg.RBAC.Audit.BatchSize
+	case "rbac.audit.retention_days":
+		return c.cfg.RBAC.Audit.RetentionDays
+	case "rbac.audit.queue_size":
+		return c.cfg.RBAC.Audit.QueueSize
+	case "rbac.audit.max_retries":
+		return c.cfg.RBAC.Audit.MaxRetries
+	default:
+		if val, ok := c.defaults[key].(int); ok {
+			return val
+		}
+		return 0
+	}
+}
+
+func (c *ConfigAdapter) GetBool(key string) bool {
+	c.initDefaults()
+	switch key {
+	case "rbac.audit.enable_async":
+		return c.cfg.RBAC.Audit.EnableAsync
+	default:
+		if val, ok := c.defaults[key].(bool); ok {
+			return val
+		}
+		return false
+	}
+}
+
+func (c *ConfigAdapter) GetDuration(key string) time.Duration {
+	switch key {
+	case "auth.jwt.duration":
+		return c.cfg.Auth.JWT.Duration
+	case "rbac.cache.user_permissions_ttl":
+		return c.cfg.RBAC.Cache.UserPermissionTTL
+	case "rbac.cache.role_permissions_ttl":
+		return c.cfg.RBAC.Cache.RolePermissionTTL
+	case "rbac.audit.flush_interval":
+		return c.cfg.RBAC.Audit.FlushInterval
+	case "rbac.audit.retry_delay":
+		return c.cfg.RBAC.Audit.RetryDelay
+	default:
+		return 0
+	}
+}
+
+func (c *ConfigAdapter) GetFloat64(key string) float64      { return 0 }
+func (c *ConfigAdapter) GetStringSlice(key string) []string { return nil }
+func (c *ConfigAdapter) Set(key string, value interface{})  {}
+func (c *ConfigAdapter) IsSet(key string) bool              { return false }
+
+// LoggerAdapter 日志适配器
+type LoggerAdapter struct {
+	logger logging.Logger
+}
+
+func (l *LoggerAdapter) convertFields(fields []sharedInfra.Field) []logging.Field {
+	logFields := make([]logging.Field, len(fields))
+	for i, field := range fields {
+		logFields[i] = logging.NewField(field.Key, field.Value)
+	}
+	return logFields
+}
+
+func (l *LoggerAdapter) Debug(msg string, fields ...sharedInfra.Field) {
+	l.logger.Debug(msg, l.convertFields(fields)...)
+}
+
+func (l *LoggerAdapter) Info(msg string, fields ...sharedInfra.Field) {
+	l.logger.Info(msg, l.convertFields(fields)...)
+}
+
+func (l *LoggerAdapter) Warn(msg string, fields ...sharedInfra.Field) {
+	l.logger.Warn(msg, l.convertFields(fields)...)
+}
+
+func (l *LoggerAdapter) Error(msg string, fields ...sharedInfra.Field) {
+	l.logger.Error(msg, l.convertFields(fields)...)
+}
+
+func (l *LoggerAdapter) Fatal(msg string, fields ...sharedInfra.Field) {
+	l.logger.Error(msg, l.convertFields(fields)...)
+	os.Exit(1)
+}
+
+func (l *LoggerAdapter) With(fields ...sharedInfra.Field) sharedInfra.Logger {
+	// Create a new logger with the additional fields
+	// For now, just return the same logger since the underlying logger doesn't support With
+	return l
+}
+
+func (l *LoggerAdapter) WithContext(ctx context.Context) sharedInfra.Logger {
+	// For now, just return the same logger since the underlying logger doesn't support WithContext
+	return l
+}
+
+// configureInfrastructureServices 配置基础设施服务
+func configureInfrastructureServices(container sharedInfra.Container, cfg *config.Config, logger logging.Logger) error {
+	// 注册数据库连接
+	err := container.RegisterSingleton("database", func() *gorm.DB {
+		db, dbErr := persistence.NewDatabase(cfg.Database)
+		if dbErr != nil {
+			logger.Error("Failed to connect to database", logging.NewField("error", dbErr.Error()))
+			panic(dbErr)
+		}
+
+		// 运行数据库迁移
+		if migrateErr := runDatabaseMigrations(db, logger); migrateErr != nil {
+			logger.Error("Failed to run database migrations", logging.NewField("error", migrateErr.Error()))
+			panic(migrateErr)
+		}
+
+		return db.DB()
+	})
 	if err != nil {
-		log.Fatalf("Failed to connect to database: %v", err)
+		return fmt.Errorf("failed to register database: %w", err)
 	}
 
-	// 运行数据库迁移
-	if err := runDatabaseMigrations(db, logger); err != nil {
-		log.Fatalf("Failed to run database migrations: %v", err)
+	// 注册工作单元 - 暂时注释掉，等待接口统一
+	// err = container.RegisterScoped("unit_of_work", func(db *gorm.DB) sharedInfra.UnitOfWork {
+	// 	return persistence.NewGormUnitOfWork(db)
+	// })
+	// if err != nil {
+	// 	return fmt.Errorf("failed to register unit of work: %w", err)
+	// }
+
+	// 注册事件总线
+	err = container.RegisterSingleton("event_bus", func(logger sharedInfra.Logger) sharedInfra.EventBus {
+		return sharedInfra.NewAsyncEventBus(4, 1000, logger)
+	})
+	if err != nil {
+		return fmt.Errorf("failed to register event bus: %w", err)
 	}
 
-	logger.Info("Database initialized successfully")
-	return db
+	// 注册缓存 - 暂时使用简单的内存缓存实现
+	err = container.RegisterSingleton("cache", func() sharedInfra.Cache {
+		return NewSimpleMemoryCache()
+	})
+	if err != nil {
+		return fmt.Errorf("failed to register cache: %w", err)
+	}
+
+	return nil
+}
+
+// SimpleMemoryCache 简单的内存缓存实现
+type SimpleMemoryCache struct {
+	data  map[string]interface{}
+	mutex sync.RWMutex
+}
+
+// NewSimpleMemoryCache 创建简单内存缓存
+func NewSimpleMemoryCache() *SimpleMemoryCache {
+	return &SimpleMemoryCache{
+		data:  make(map[string]interface{}),
+		mutex: sync.RWMutex{},
+	}
+}
+
+func (c *SimpleMemoryCache) Get(ctx context.Context, key string) (any, error) {
+	c.mutex.RLock()
+	defer c.mutex.RUnlock()
+
+	if value, exists := c.data[key]; exists {
+		return value, nil
+	}
+	return nil, fmt.Errorf("key not found")
+}
+
+func (c *SimpleMemoryCache) Set(ctx context.Context, key string, value any, ttl time.Duration) error {
+	c.mutex.Lock()
+	defer c.mutex.Unlock()
+
+	c.data[key] = value
+	// TODO: Implement TTL support
+	return nil
+}
+
+func (c *SimpleMemoryCache) Delete(ctx context.Context, key string) error {
+	c.mutex.Lock()
+	defer c.mutex.Unlock()
+
+	delete(c.data, key)
+	return nil
+}
+
+func (c *SimpleMemoryCache) Exists(ctx context.Context, key string) (bool, error) {
+	c.mutex.RLock()
+	defer c.mutex.RUnlock()
+
+	_, exists := c.data[key]
+	return exists, nil
+}
+
+func (c *SimpleMemoryCache) Clear(ctx context.Context) error {
+	c.mutex.Lock()
+	defer c.mutex.Unlock()
+
+	c.data = make(map[string]interface{})
+	return nil
+}
+
+func (c *SimpleMemoryCache) Keys(ctx context.Context, pattern string) ([]string, error) {
+	c.mutex.RLock()
+	defer c.mutex.RUnlock()
+
+	var keys []string
+	for key := range c.data {
+		keys = append(keys, key)
+	}
+	return keys, nil
 }
 
 // runDatabaseMigrations 运行数据库迁移
 func runDatabaseMigrations(db *persistence.Database, logger logging.Logger) error {
 	logger.Info("Running database migrations")
 
-	// 创建迁移管理器
 	migrationManager := persistence.NewMigrationManager(db.DB())
-
-	// 添加RBAC迁移
 	rbacMigration := persistence.NewRBACMigration()
 	migrationManager.AddMigration(rbacMigration)
 
-	// 执行迁移
 	ctx := context.Background()
 	if err := migrationManager.Migrate(ctx); err != nil {
 		return fmt.Errorf("failed to execute migrations: %w", err)
@@ -176,203 +366,4 @@ func runDatabaseMigrations(db *persistence.Database, logger logging.Logger) erro
 
 	logger.Info("Database migrations completed successfully")
 	return nil
-}
-
-// Services 服务容器
-type Services struct {
-	AuthService          *application.AuthService
-	RoleService          application.RoleService
-	PermissionService    application.PermissionService
-	UserRoleService      application.UserRoleService
-	AuthorizationService application.AuthorizationService
-	PermissionMiddleware *httpInterface.PermissionMiddleware
-	MiddlewareManager    *httpInterface.MiddlewareManager
-	AuditLogger          application.AuditLogger
-}
-
-// initServices 初始化服务
-func initServices(cfg *config.Config, logger logging.Logger, db *persistence.Database) *Services {
-	// 创建工作单元
-	uow := persistence.NewGormUnitOfWork(db.DB())
-
-	// 创建仓储（使用普通数据库连接，事务会在工作单元中管理）
-	userRepo := persistence.NewUserRepository(db.DB())
-	sessionRepo := persistence.NewSessionRepository(db.DB())
-	rbacRepo := persistence.NewRBACRepository(db.DB())
-
-	// 创建JWT服务
-	jwtService := auth.NewJWTService(cfg.Auth.JWT.SecretKey, cfg.Auth.JWT.Issuer, cfg.Auth.JWT.Duration)
-
-	// 声明RBAC相关服务变量
-	var authorizationService application.AuthorizationService
-	var permissionMiddleware *httpInterface.PermissionMiddleware
-	var auditLogger application.AuditLogger
-	var cache application.PermissionCacheRepository
-
-	if cfg.RBAC.Enabled {
-		// 创建DragonflyDB客户端
-		dragonflydbClient := persistence.NewRedisDragonflyClient(cfg.DragonflyDB.GetDragonflyDBAddr(), cfg.DragonflyDB.Password, cfg.DragonflyDB.Database)
-
-		// 创建权限缓存
-		if cfg.RBAC.Cache.Enabled {
-			cacheConfig := &persistence.RBACCacheConfig{
-				KeyPrefix:          cfg.RBAC.Cache.KeyPrefix,
-				UserPermissionsTTL: cfg.RBAC.Cache.UserPermissionTTL,
-				RolePermissionsTTL: cfg.RBAC.Cache.RolePermissionTTL,
-			}
-			cache = persistence.NewDragonflyDBRBACCache(dragonflydbClient, cacheConfig)
-		}
-
-		// 创建审计日志
-		auditLoggerConfig := persistence.DefaultAuditLoggerConfig()
-		// 可以根据配置调整参数
-		auditLoggerConfig.EnableAsync = cfg.RBAC.Audit.EnableAsync
-		auditLoggerConfig.BatchSize = cfg.RBAC.Audit.BatchSize
-		auditLoggerConfig.FlushInterval = cfg.RBAC.Audit.FlushInterval
-		auditLoggerConfig.RetentionDays = cfg.RBAC.Audit.RetentionDays
-		auditLoggerConfig.QueueSize = cfg.RBAC.Audit.QueueSize
-		auditLoggerConfig.MaxRetries = cfg.RBAC.Audit.MaxRetries
-		auditLoggerConfig.RetryDelay = cfg.RBAC.Audit.RetryDelay
-
-		rbacAuditLogger := persistence.NewGormRBACAuditLogger(db.DB(), auditLoggerConfig, logger)
-		auditLogger = application.NewRBACAuditLoggerAdapter(rbacAuditLogger, logger)
-
-		// 创建授权服务
-		authorizationService = application.NewAuthorizationService(rbacRepo, cache, auditLogger)
-
-		// 创建权限中间件
-		permissionMiddleware = httpInterface.NewPermissionMiddleware(authorizationService, logger)
-
-		// 初始化RBAC数据
-		if cfg.RBAC.SeedDefaultData {
-			if err := initRBACData(cfg, logger, rbacRepo, cache); err != nil {
-				logger.Warn("Failed to initialize RBAC data", logging.NewField("error", err.Error()))
-			}
-		}
-	} else {
-		// RBAC未启用时使用简单的审计日志器
-		auditLogger = application.NewSimpleAuditLogger(logger)
-	}
-
-	// 创建RBAC管理服务
-	roleService := application.NewRoleService(rbacRepo)
-	permissionService := application.NewPermissionService(rbacRepo)
-	userRoleService := application.NewUserRoleService(rbacRepo)
-
-	// 创建认证服务（在authorizationService初始化之后）
-	var rbacCache persistence.RBACCache
-	if cfg.RBAC.Enabled && cache != nil {
-		rbacCache = cache.(persistence.RBACCache)
-	}
-	
-	authService := application.NewAuthService(logger, userRepo, sessionRepo, jwtService, uow, authorizationService, userRoleService, rbacRepo, rbacCache)
-
-	// 创建中间件管理器
-	middlewareConfig := &httpInterface.MiddlewareConfig{
-		Auth: &httpInterface.AuthConfig{
-			CookieName:     cfg.Auth.CookieName,
-			CookieDomain:   cfg.Auth.CookieDomain,
-			CookiePath:     cfg.Auth.CookiePath,
-			CookieSecure:   cfg.Auth.CookieSecure,
-			CookieHttpOnly: cfg.Auth.CookieHttpOnly,
-			CookieSameSite: cfg.Auth.CookieSameSite,
-			SessionTimeout: cfg.Auth.SessionTimeout,
-			SkipPaths:      []string{"/health", "/api/v1/auth/login", "/api/v1/auth/register"},
-		},
-		EnableAuth: true, // 启用认证中间件
-	}
-	middlewareManager := httpInterface.NewMiddlewareManager(middlewareConfig, logger, authorizationService, sessionRepo, userRepo)
-
-	logger.Info("Services initialized successfully")
-	return &Services{
-		AuthService:          authService,
-		RoleService:          roleService,
-		PermissionService:    permissionService,
-		UserRoleService:      userRoleService,
-		AuthorizationService: authorizationService,
-		PermissionMiddleware: permissionMiddleware,
-		MiddlewareManager:    middlewareManager,
-		AuditLogger:          auditLogger,
-	}
-}
-
-// initRBACData 初始化RBAC数据
-func initRBACData(cfg *config.Config, logger logging.Logger, rbacRepo *persistence.RBACRepository, cache persistence.PermissionCachePreloader) error {
-	logger.Info("Initializing RBAC data")
-
-	ctx := context.Background()
-
-	// 创建数据初始化器
-	seeder := persistence.NewRBACSeeder(rbacRepo, logger)
-
-	// 初始化默认数据
-	if err := seeder.SeedDefaultData(ctx); err != nil {
-		return fmt.Errorf("failed to seed default data: %w", err)
-	}
-
-	// 预热缓存
-	if cfg.RBAC.PreloadCache && cache != nil {
-		if err := seeder.PreloadPermissionCache(ctx, cache); err != nil {
-			logger.Warn("Failed to preload permission cache", logging.NewField("error", err.Error()))
-		}
-	}
-
-	logger.Info("RBAC data initialized successfully")
-	return nil
-}
-
-// initHTTPServer 初始化HTTP服务器
-func initHTTPServer(cfg *config.Config, logger logging.Logger, services *Services) *http.Server {
-	// 设置Gin模式
-	gin.SetMode(gin.ReleaseMode)
-
-	// 创建路由器
-	router := gin.New()
-
-	// 添加中间件
-	router.Use(gin.Recovery())
-	router.Use(httpInterface.RequestIDMiddleware())
-	router.Use(httpInterface.LoggingMiddleware(logger))
-	router.Use(httpInterface.DefaultCORSMiddleware())
-
-	// 健康检查端点
-	router.GET("/health", func(c *gin.Context) {
-		c.JSON(http.StatusOK, gin.H{
-			"status":    "healthy",
-			"timestamp": time.Now().UTC(),
-			"version":   "1.0.0",
-		})
-	})
-
-	// API路由组
-	api := router.Group("/api/v1")
-
-	// 在API路由组上应用认证中间件
-	services.MiddlewareManager.SetupAuthMiddlewares(api)
-
-	// 注册认证路由
-	authRoutes := httpInterface.NewAuthRoutes(logger, services.AuthService, services.MiddlewareManager)
-	authRoutes.RegisterRoutes(api)
-
-	// 注册RBAC路由
-	if cfg.RBAC.Enabled && services.PermissionMiddleware != nil {
-		rbacRoutes := httpInterface.NewRBACRoutes(
-			logger,
-			services.RoleService,
-			services.PermissionService,
-			services.UserRoleService,
-			services.PermissionMiddleware,
-			services.AuthorizationService,
-		)
-		rbacRoutes.RegisterRoutes(api)
-		logger.Info("RBAC routes registered")
-	}
-
-	// 创建HTTP服务器
-	return &http.Server{
-		Addr:         fmt.Sprintf("%s:%d", cfg.Server.Host, cfg.Server.Port),
-		Handler:      router,
-		ReadTimeout:  cfg.Server.ReadTimeout,
-		WriteTimeout: cfg.Server.WriteTimeout,
-	}
 }

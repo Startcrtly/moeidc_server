@@ -1,6 +1,7 @@
 package interfaces
 
 import (
+	"errors"
 	"fmt"
 	"reflect"
 	"strings"
@@ -16,7 +17,7 @@ type RequestValidator struct {
 // NewRequestValidator 创建请求验证器
 func NewRequestValidator() *RequestValidator {
 	v := validator.New()
-	
+
 	// 注册自定义标签名称函数
 	v.RegisterTagNameFunc(func(fld reflect.StructField) string {
 		name := strings.SplitN(fld.Tag.Get("json"), ",", 2)[0]
@@ -34,7 +35,8 @@ func NewRequestValidator() *RequestValidator {
 // ValidateStruct 验证结构体
 func (rv *RequestValidator) ValidateStruct(s interface{}) error {
 	if err := rv.validator.Struct(s); err != nil {
-		if validationErrors, ok := err.(validator.ValidationErrors); ok {
+		var validationErrors validator.ValidationErrors
+		if errors.As(err, &validationErrors) {
 			return rv.formatValidationErrors(validationErrors)
 		}
 		return err
@@ -45,12 +47,12 @@ func (rv *RequestValidator) ValidateStruct(s interface{}) error {
 // formatValidationErrors 格式化验证错误
 func (rv *RequestValidator) formatValidationErrors(errs validator.ValidationErrors) error {
 	var messages []string
-	
+
 	for _, err := range errs {
 		message := rv.getErrorMessage(err)
 		messages = append(messages, message)
 	}
-	
+
 	return fmt.Errorf("validation failed: %s", strings.Join(messages, "; "))
 }
 
@@ -59,7 +61,7 @@ func (rv *RequestValidator) getErrorMessage(err validator.FieldError) string {
 	field := err.Field()
 	tag := err.Tag()
 	param := err.Param()
-	
+
 	switch tag {
 	case "required":
 		return fmt.Sprintf("%s is required", field)

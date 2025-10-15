@@ -56,7 +56,10 @@ func (s *AuthService) Login(ctx context.Context, request *LoginRequest) (*LoginR
 
 	defer func() {
 		if r := recover(); r != nil {
-			s.uow.Rollback(ctx)
+			err := s.uow.Rollback(ctx)
+			if err != nil {
+				return
+			}
 			panic(r)
 		}
 	}()
@@ -67,20 +70,26 @@ func (s *AuthService) Login(ctx context.Context, request *LoginRequest) (*LoginR
 	username := request.Username
 	email := "temp@example.com" // 这将通过用户上下文服务获取
 	roles := []string{"User"}   // 这将通过RBAC上下文服务获取
-	permissions := []string{}   // 这将通过RBAC上下文服务获取
+	var permissions []string    // 这将通过RBAC上下文服务获取
 
 	// 生成JWT令牌
 	expiresAt := time.Now().Add(24 * time.Hour) // 24小时过期
 	jwtToken, err := s.jwtService.GenerateToken(userID, username, email, roles, permissions, true, expiresAt)
 	if err != nil {
-		s.uow.Rollback(ctx)
+		err := s.uow.Rollback(ctx)
+		if err != nil {
+			return nil, err
+		}
 		return nil, fmt.Errorf("生成JWT令牌失败: %w", err)
 	}
 
 	// 生成会话ID
 	sessionID, err := s.generateSessionID()
 	if err != nil {
-		s.uow.Rollback(ctx)
+		err := s.uow.Rollback(ctx)
+		if err != nil {
+			return nil, err
+		}
 		return nil, fmt.Errorf("生成会话ID失败: %w", err)
 	}
 
@@ -94,13 +103,19 @@ func (s *AuthService) Login(ctx context.Context, request *LoginRequest) (*LoginR
 	// 创建会话
 	session, err := domain.NewSession(sessionID, userID, jwtToken, "", expiresAt, clientInfo)
 	if err != nil {
-		s.uow.Rollback(ctx)
+		err := s.uow.Rollback(ctx)
+		if err != nil {
+			return nil, err
+		}
 		return nil, fmt.Errorf("创建会话失败: %w", err)
 	}
 
 	// 保存会话
 	if err := s.sessionRepo.Save(ctx, session); err != nil {
-		s.uow.Rollback(ctx)
+		err := s.uow.Rollback(ctx)
+		if err != nil {
+			return nil, err
+		}
 		return nil, fmt.Errorf("保存会话失败: %w", err)
 	}
 
@@ -142,7 +157,10 @@ func (s *AuthService) Logout(ctx context.Context, sessionID string) error {
 
 	defer func() {
 		if r := recover(); r != nil {
-			s.uow.Rollback(ctx)
+			err := s.uow.Rollback(ctx)
+			if err != nil {
+				return
+			}
 			panic(r)
 		}
 	}()
@@ -150,7 +168,10 @@ func (s *AuthService) Logout(ctx context.Context, sessionID string) error {
 	// 查找会话
 	session, err := s.sessionRepo.FindBySessionID(ctx, sessionID)
 	if err != nil {
-		s.uow.Rollback(ctx)
+		err := s.uow.Rollback(ctx)
+		if err != nil {
+			return err
+		}
 		return shareddomain.NewNotFoundError(fmt.Sprintf("会话未找到: %v", err))
 	}
 
@@ -162,13 +183,19 @@ func (s *AuthService) Logout(ctx context.Context, sessionID string) error {
 
 	// 使会话失效
 	if err := session.Invalidate(); err != nil {
-		s.uow.Rollback(ctx)
+		err := s.uow.Rollback(ctx)
+		if err != nil {
+			return err
+		}
 		return fmt.Errorf("使会话失效失败: %w", err)
 	}
 
 	// 保存会话
 	if err := s.sessionRepo.Save(ctx, session); err != nil {
-		s.uow.Rollback(ctx)
+		err := s.uow.Rollback(ctx)
+		if err != nil {
+			return err
+		}
 		return fmt.Errorf("保存会话失败: %w", err)
 	}
 
@@ -246,7 +273,10 @@ func (s *AuthService) RefreshSession(ctx context.Context, sessionID string) (*Se
 
 	defer func() {
 		if r := recover(); r != nil {
-			s.uow.Rollback(ctx)
+			err := s.uow.Rollback(ctx)
+			if err != nil {
+				return
+			}
 			panic(r)
 		}
 	}()
@@ -254,14 +284,20 @@ func (s *AuthService) RefreshSession(ctx context.Context, sessionID string) (*Se
 	// 查找会话
 	session, err := s.sessionRepo.FindBySessionID(ctx, sessionID)
 	if err != nil {
-		s.uow.Rollback(ctx)
+		err := s.uow.Rollback(ctx)
+		if err != nil {
+			return nil, err
+		}
 		return nil, shareddomain.NewUnauthorizedError("无效的会话")
 	}
 
 	// 验证当前JWT令牌
 	claims, err := s.jwtService.ValidateToken(session.JWTToken())
 	if err != nil {
-		s.uow.Rollback(ctx)
+		err := s.uow.Rollback(ctx)
+		if err != nil {
+			return nil, err
+		}
 		return nil, shareddomain.NewUnauthorizedError("无效的JWT令牌")
 	}
 
@@ -277,19 +313,28 @@ func (s *AuthService) RefreshSession(ctx context.Context, sessionID string) (*Se
 		newExpiresAt,
 	)
 	if err != nil {
-		s.uow.Rollback(ctx)
+		err := s.uow.Rollback(ctx)
+		if err != nil {
+			return nil, err
+		}
 		return nil, fmt.Errorf("生成新的JWT令牌失败: %w", err)
 	}
 
 	// 刷新会话
 	if err := session.RefreshJWTToken(newJWTToken, newExpiresAt); err != nil {
-		s.uow.Rollback(ctx)
+		err := s.uow.Rollback(ctx)
+		if err != nil {
+			return nil, err
+		}
 		return nil, fmt.Errorf("刷新会话失败: %w", err)
 	}
 
 	// 保存会话
 	if err := s.sessionRepo.Save(ctx, session); err != nil {
-		s.uow.Rollback(ctx)
+		err := s.uow.Rollback(ctx)
+		if err != nil {
+			return nil, err
+		}
 		return nil, fmt.Errorf("保存会话失败: %w", err)
 	}
 

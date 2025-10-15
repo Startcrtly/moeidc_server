@@ -2,6 +2,7 @@ package infrastructure
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -24,7 +25,7 @@ func (r *RBACRepository) SaveUserRole(ctx context.Context, userRole *domain.User
 	var existing UserRoleModel
 	err := r.db.WithContext(ctx).Where("id = ?", model.ID).First(&existing).Error
 
-	if err == gorm.ErrRecordNotFound {
+	if errors.Is(err, gorm.ErrRecordNotFound) {
 		// 创建新记录
 		if createErr := r.db.WithContext(ctx).Create(model).Error; createErr != nil {
 			if strings.Contains(createErr.Error(), "Duplicate entry") || strings.Contains(createErr.Error(), "UNIQUE constraint") {
@@ -49,7 +50,7 @@ func (r *RBACRepository) FindUserRoleByID(ctx context.Context, id *domain.UserRo
 	var model UserRoleModel
 	err := r.db.WithContext(ctx).Where("id = ?", id.Value()).First(&model).Error
 
-	if err == gorm.ErrRecordNotFound {
+	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, sharedDomain.NewNotFoundError("user role")
 	}
 
@@ -121,7 +122,7 @@ func (r *RBACRepository) FindUserRoleByUserAndRole(ctx context.Context, userID *
 	var model UserRoleModel
 	err := r.db.WithContext(ctx).Where("user_id = ? AND role_id = ?", userID.Value(), roleID.Value()).First(&model).Error
 
-	if err == gorm.ErrRecordNotFound {
+	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, sharedDomain.NewNotFoundError("user role")
 	}
 
@@ -163,7 +164,7 @@ func (r *RBACRepository) SaveUserRoles(ctx context.Context, userRoles []*domain.
 			var existing UserRoleModel
 			err := tx.Where("id = ?", model.ID).First(&existing).Error
 
-			if err == gorm.ErrRecordNotFound {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
 				if createErr := tx.Create(model).Error; createErr != nil {
 					return fmt.Errorf("failed to create user role %s: %w", model.ID, createErr)
 				}

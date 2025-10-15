@@ -1,6 +1,7 @@
 package interfaces
 
 import (
+	"errors"
 	"net/http"
 	"time"
 
@@ -102,12 +103,11 @@ func (rf *ResponseFormatter) Error(c *gin.Context, statusCode int, err error, me
 	}
 
 	// 处理领域错误
-	if domainErr, ok := err.(domain.DomainError); ok {
+	var domainErr domain.Error
+	if errors.As(err, &domainErr) {
 		errorInfo.Code = domainErr.Code()
 		errorInfo.Message = domainErr.Message()
 		errorInfo.Details = domainErr.Details()
-	} else {
-		errorInfo.Code = rf.getErrorCodeByStatus(statusCode)
 	}
 
 	response.Error = errorInfo

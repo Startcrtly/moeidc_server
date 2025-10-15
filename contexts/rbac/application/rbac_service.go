@@ -10,34 +10,34 @@ import (
 
 // RBACApplicationService RBAC应用服务接口
 type RBACApplicationService interface {
-	// 权限验证相关
+	// HasPermission 权限验证相关
 	HasPermission(ctx context.Context, userID string, permission string) (bool, error)
 	HasAnyPermission(ctx context.Context, userID string, permissions []string) (bool, error)
 	HasAllPermissions(ctx context.Context, userID string, permissions []string) (bool, error)
 	GetUserPermissions(ctx context.Context, userID string) ([]string, error)
 	ValidateAPIAccess(ctx context.Context, userID string, resource string, action string) error
 
-	// 角色管理相关
+	// CreateRole 角色管理相关
 	CreateRole(ctx context.Context, req *CreateRoleRequest) (*RoleResponse, error)
 	UpdateRole(ctx context.Context, req *UpdateRoleRequest) (*RoleResponse, error)
 	DeleteRole(ctx context.Context, roleID string) error
 	GetRole(ctx context.Context, roleID string) (*RoleResponse, error)
 	ListRoles(ctx context.Context, req *ListRolesRequest) (*ListRolesResponse, error)
 
-	// 权限管理相关
+	// CreatePermission 权限管理相关
 	CreatePermission(ctx context.Context, req *CreatePermissionRequest) (*PermissionResponse, error)
 	UpdatePermission(ctx context.Context, req *UpdatePermissionRequest) (*PermissionResponse, error)
 	DeletePermission(ctx context.Context, permissionID string) error
 	GetPermission(ctx context.Context, permissionID string) (*PermissionResponse, error)
 	ListPermissions(ctx context.Context, req *ListPermissionsRequest) (*ListPermissionsResponse, error)
 
-	// 用户角色管理相关
+	// AssignRole 用户角色管理相关
 	AssignRole(ctx context.Context, req *AssignRoleRequest) error
 	RemoveRole(ctx context.Context, req *RemoveRoleRequest) error
 	GetUserRoles(ctx context.Context, userID string) (*UserRolesResponse, error)
 	GetRoleUsers(ctx context.Context, roleID string) (*RoleUsersResponse, error)
 
-	// 缓存管理相关
+	// InvalidateUserPermissionCache 缓存管理相关
 	InvalidateUserPermissionCache(ctx context.Context, userID string) error
 	InvalidateRolePermissionCache(ctx context.Context, roleID string) error
 	WarmupPermissionCache(ctx context.Context) error

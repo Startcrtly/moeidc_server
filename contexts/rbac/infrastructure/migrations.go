@@ -1,6 +1,8 @@
 package infrastructure
 
 import (
+	"errors"
+
 	"gorm.io/gorm"
 )
 
@@ -150,7 +152,7 @@ func SeedData(db *gorm.DB) error {
 	// 批量创建权限（如果不存在）
 	for _, perm := range permissions {
 		var existing PermissionModel
-		if err := db.Where("code = ?", perm.Code).First(&existing).Error; err == gorm.ErrRecordNotFound {
+		if err := db.Where("code = ?", perm.Code).First(&existing).Error; errors.Is(err, gorm.ErrRecordNotFound) {
 			if err := db.Create(&perm).Error; err != nil {
 				return err
 			}
@@ -176,7 +178,7 @@ func SeedData(db *gorm.DB) error {
 	// 批量创建角色（如果不存在）
 	for _, role := range roles {
 		var existing RoleModel
-		if err := db.Where("name = ?", role.Name).First(&existing).Error; err == gorm.ErrRecordNotFound {
+		if err := db.Where("name = ?", role.Name).First(&existing).Error; errors.Is(err, gorm.ErrRecordNotFound) {
 			if err := db.Create(&role).Error; err != nil {
 				return err
 			}
@@ -199,7 +201,7 @@ func SeedData(db *gorm.DB) error {
 	for _, rp := range adminRolePermissions {
 		var existing RolePermissionModel
 		if err := db.Where("role_id = ? AND permission_id = ?", rp.RoleID, rp.PermissionID).
-			First(&existing).Error; err == gorm.ErrRecordNotFound {
+			First(&existing).Error; errors.Is(err, gorm.ErrRecordNotFound) {
 			if err := db.Create(&rp).Error; err != nil {
 				return err
 			}
@@ -214,7 +216,7 @@ func SeedData(db *gorm.DB) error {
 	for _, rp := range userRolePermissions {
 		var existing RolePermissionModel
 		if err := db.Where("role_id = ? AND permission_id = ?", rp.RoleID, rp.PermissionID).
-			First(&existing).Error; err == gorm.ErrRecordNotFound {
+			First(&existing).Error; errors.Is(err, gorm.ErrRecordNotFound) {
 			if err := db.Create(&rp).Error; err != nil {
 				return err
 			}

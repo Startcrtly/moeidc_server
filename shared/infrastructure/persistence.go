@@ -10,22 +10,22 @@ import (
 
 // Database 数据库接口
 type Database interface {
-	// 连接管理
+	// Connect 连接管理
 	Connect(ctx context.Context) error
 	Close() error
 	Ping(ctx context.Context) error
 	IsConnected() bool
 
-	// 事务管理
+	// BeginTx 事务管理
 	BeginTx(ctx context.Context) (Transaction, error)
 	WithTransaction(ctx context.Context, fn func(tx Transaction) error) error
 
-	// 查询执行
+	// Exec 查询执行
 	Exec(ctx context.Context, query string, args ...any) (sql.Result, error)
 	Query(ctx context.Context, query string, args ...any) (*sql.Rows, error)
 	QueryRow(ctx context.Context, query string, args ...any) *sql.Row
 
-	// 统计信息
+	// Stats 统计信息
 	Stats() sql.DBStats
 }
 

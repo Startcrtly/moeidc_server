@@ -20,7 +20,7 @@ type AuthorizationService interface {
 	ValidatePermissionRequirements(ctx context.Context, userID string, requirements []PermissionRequirement) (bool, error)
 	GetUserPermissionSummary(ctx context.Context, userID string) (*UserPermissionSummary, error)
 
-	// Token黑名单管理
+	// AddTokenToBlacklist Token黑名单管理
 	AddTokenToBlacklist(ctx context.Context, tokenString string, expiration time.Duration) error
 	IsTokenBlacklisted(ctx context.Context, tokenString string) (bool, error)
 }
@@ -42,11 +42,11 @@ type PermissionCacheRepository interface {
 	InvalidateRolePermissions(ctx context.Context, roleID string) error
 	BatchGetUserPermissions(ctx context.Context, userIDs []string) (map[string][]string, error)
 
-	// Token黑名单管理
+	// AddTokenToBlacklist Token黑名单管理
 	AddTokenToBlacklist(ctx context.Context, tokenString string, expiration time.Duration) error
 	IsTokenBlacklisted(ctx context.Context, tokenString string) (bool, error)
 
-	// 缓存管理扩展方法
+	// RefreshUserPermissionCache 缓存管理扩展方法
 	RefreshUserPermissionCache(ctx context.Context, userID string, permissions []string, ttl time.Duration) error
 	RefreshRolePermissionCache(ctx context.Context, roleID string, permissions []string, ttl time.Duration) error
 	WarmupUserPermissions(ctx context.Context, userPermissions map[string][]string, ttl time.Duration) error

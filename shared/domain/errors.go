@@ -15,8 +15,8 @@ const (
 	ErrCodeForbidden      = "FORBIDDEN"
 )
 
-// DomainError 领域错误接口
-type DomainError interface {
+// Error 领域错误接口
+type Error interface {
 	error
 	Code() string
 	Message() string
