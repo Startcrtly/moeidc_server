@@ -1,0 +1,240 @@
+package domain
+
+import (
+	"context"
+	"time"
+)
+
+// RBACRepository RBAC仓储接口
+type RBACRepository interface {
+	RoleRepository
+	PermissionRepository
+	UserRoleRepository
+	PermissionQueryRepository
+	TransactionRepository
+}
+
+// RoleRepository 角色仓储接口
+type RoleRepository interface {
+	// 基本CRUD操作
+	SaveRole(ctx context.Context, role *Role) error
+	FindRoleByID(ctx context.Context, id *RoleID) (*Role, error)
+	FindRoleByName(ctx context.Context, name string) (*Role, error)
+	FindAllRoles(ctx context.Context) ([]*Role, error)
+	FindActiveRoles(ctx context.Context) ([]*Role, error)
+	DeleteRole(ctx context.Context, id *RoleID) error
+	
+	// 角色权限相关
+	AssignPermissionToRole(ctx context.Context, roleID *RoleID, permissionID *PermissionID) error
+	RemovePermissionFromRole(ctx context.Context, roleID *RoleID, permissionID *PermissionID) error
+	FindRolePermissions(ctx context.Context, roleID *RoleID) ([]*Permission, error)
+	
+	// 批量操作
+	SaveRoles(ctx context.Context, roles []*Role) error
+	FindRolesByIDs(ctx context.Context, ids []*RoleID) ([]*Role, error)
+	
+	// 查询操作
+	FindRolesByNamePattern(ctx context.Context, pattern string) ([]*Role, error)
+	CountRoles(ctx context.Context) (int64, error)
+	CountActiveRoles(ctx context.Context) (int64, error)
+	
+	// 角色使用情况
+	IsRoleInUse(ctx context.Context, roleID *RoleID) (bool, error)
+	CountUsersWithRole(ctx context.Context, roleID *RoleID) (int64, error)
+	
+	// 预热相关查询
+	GetActiveUsers(ctx context.Context, limit int) ([]*UserRole, error)
+	GetCommonRoles(ctx context.Context, limit int) ([]*Role, error)
+}
+
+// PermissionRepository 权限仓储接口
+type PermissionRepository interface {
+	// 基本CRUD操作
+	SavePermission(ctx context.Context, permission *Permission) error
+	FindPermissionByID(ctx context.Context, id *PermissionID) (*Permission, error)
+	FindPermissionByCode(ctx context.Context, code *PermissionCode) (*Permission, error)
+	FindAllPermissions(ctx context.Context) ([]*Permission, error)
+	DeletePermission(ctx context.Context, id *PermissionID) error
+	
+	// 按资源和操作查询
+	FindPermissionsByResource(ctx context.Context, resource ResourceType) ([]*Permission, error)
+	FindPermissionsByAction(ctx context.Context, action ActionType) ([]*Permission, error)
+	FindPermissionsByResourceAndAction(ctx context.Context, resource ResourceType, action ActionType) (*Permission, error)
+	
+	// 批量操作
+	SavePermissions(ctx context.Context, permissions []*Permission) error
+	FindPermissionsByIDs(ctx context.Context, ids []*PermissionID) ([]*Permission, error)
+	FindPermissionsByCodes(ctx context.Context, codes []*PermissionCode) ([]*Permission, error)
+	
+	// 查询操作
+	FindPermissionsByNamePattern(ctx context.Context, pattern string) ([]*Permission, error)
+	CountPermissions(ctx context.Context) (int64, error)
+	CountPermissionsByResource(ctx context.Context, resource ResourceType) (int64, error)
+	
+	// 权限使用情况
+	IsPermissionInUse(ctx context.Context, permissionID *PermissionID) (bool, error)
+	CountRolesWithPermission(ctx context.Context, permissionID *PermissionID) (int64, error)
+}
+
+// UserRoleRepository 用户角色仓储接口
+type UserRoleRepository interface {
+	// 基本CRUD操作
+	SaveUserRole(ctx context.Context, userRole *UserRole) error
+	FindUserRoleByID(ctx context.Context, id *UserRoleID) (*UserRole, error)
+	FindUserRoles(ctx context.Context, userID *UserID) ([]*UserRole, error)
+	FindActiveUserRoles(ctx context.Context, userID *UserID) ([]*UserRole, error)
+	FindRoleUsers(ctx context.Context, roleID *RoleID) ([]*UserRole, error)
+	DeleteUserRole(ctx context.Context, id *UserRoleID) error
+	
+	// 用户角色关系
+	FindUserRoleByUserAndRole(ctx context.Context, userID *UserID, roleID *RoleID) (*UserRole, error)
+	RemoveUserRole(ctx context.Context, userID *UserID, roleID *RoleID) error
+	
+	// 批量操作
+	SaveUserRoles(ctx context.Context, userRoles []*UserRole) error
+	FindUserRolesByIDs(ctx context.Context, ids []*UserRoleID) ([]*UserRole, error)
+	RemoveUserRoles(ctx context.Context, userID *UserID, roleIDs []*RoleID) error
+	
+	// 过期管理
+	FindExpiredUserRoles(ctx context.Context) ([]*UserRole, error)
+	FindExpiringUserRoles(ctx context.Context, within time.Duration) ([]*UserRole, error)
+	MarkUserRolesAsExpired(ctx context.Context, ids []*UserRoleID) error
+	
+	// 查询操作
+	CountUserRoles(ctx context.Context, userID *UserID) (int64, error)
+	CountRoleUsers(ctx context.Context, roleID *RoleID) (int64, error)
+	FindUsersByRole(ctx context.Context, roleID *RoleID) ([]*UserID, error)
+	
+	// 用户角色历史
+	FindUserRoleHistory(ctx context.Context, userID *UserID) ([]*UserRole, error)
+}
+
+// PermissionQueryRepository 权限查询仓储接口
+type PermissionQueryRepository interface {
+	// 用户权限查询
+	FindUserPermissions(ctx context.Context, userID *UserID) ([]*Permission, error)
+	FindUserPermissionCodes(ctx context.Context, userID *UserID) ([]string, error)
+	HasPermission(ctx context.Context, userID *UserID, permissionCode string) (bool, error)
+	HasAnyPermission(ctx context.Context, userID *UserID, permissionCodes []string) (bool, error)
+	HasAllPermissions(ctx context.Context, userID *UserID, permissionCodes []string) (bool, error)
+	
+	// 用户权限验证
+	ValidateUserPermission(ctx context.Context, userID *UserID, resource ResourceType, action ActionType) (bool, error)
+	ValidateUserPermissions(ctx context.Context, userID *UserID, requirements []PermissionRequirement) (bool, error)
+	
+	// 权限继承查询
+	FindInheritedPermissions(ctx context.Context, userID *UserID) ([]*Permission, error)
+	FindDirectPermissions(ctx context.Context, userID *UserID) ([]*Permission, error)
+	
+	// 权限分析
+	FindUsersWithPermission(ctx context.Context, permissionCode string) ([]*UserID, error)
+	FindUsersWithAnyPermission(ctx context.Context, permissionCodes []string) ([]*UserID, error)
+	FindUsersWithAllPermissions(ctx context.Context, permissionCodes []string) ([]*UserID, error)
+	
+	// 权限统计
+	CountUsersWithPermission(ctx context.Context, permissionCode string) (int64, error)
+	GetPermissionUsageStats(ctx context.Context) (map[string]int64, error)
+	GetUserPermissionSummary(ctx context.Context, userID *UserID) (*UserPermissionSummary, error)
+}
+
+// TransactionRepository 事务仓储接口
+type TransactionRepository interface {
+	// 事务管理
+	BeginTransaction(ctx context.Context) (Transaction, error)
+	WithTransaction(ctx context.Context, fn func(ctx context.Context, tx Transaction) error) error
+}
+
+// Transaction 事务接口
+type Transaction interface {
+	Commit() error
+	Rollback() error
+	Context() context.Context
+}
+
+// PermissionRequirement 权限要求
+type PermissionRequirement struct {
+	Resource ResourceType `json:"resource"`
+	Action   ActionType   `json:"action"`
+	Required bool         `json:"required"` // true表示必须拥有，false表示可选
+}
+
+// UserPermissionSummary 用户权限摘要
+type UserPermissionSummary struct {
+	UserID              *UserID     `json:"user_id"`
+	TotalRoles          int         `json:"total_roles"`
+	ActiveRoles         int         `json:"active_roles"`
+	ExpiredRoles        int         `json:"expired_roles"`
+	TotalPermissions    int         `json:"total_permissions"`
+	DirectPermissions   int         `json:"direct_permissions"`
+	InheritedPermissions int        `json:"inherited_permissions"`
+	PermissionsByResource map[string]int `json:"permissions_by_resource"`
+	LastUpdated         time.Time   `json:"last_updated"`
+}
+
+// RBACDomainService RBAC领域服务接口
+type RBACDomainService interface {
+	// 角色管理
+	CreateRole(ctx context.Context, name, description string) (*Role, error)
+	UpdateRole(ctx context.Context, roleID *RoleID, name, description string) error
+	DeleteRole(ctx context.Context, roleID *RoleID) error
+	ActivateRole(ctx context.Context, roleID *RoleID) error
+	DeactivateRole(ctx context.Context, roleID *RoleID) error
+	
+	// 权限管理
+	CreatePermission(ctx context.Context, code, name, description string, resource ResourceType, action ActionType) (*Permission, error)
+	UpdatePermission(ctx context.Context, permissionID *PermissionID, name, description string) error
+	DeletePermission(ctx context.Context, permissionID *PermissionID) error
+	
+	// 角色权限管理
+	AssignPermissionToRole(ctx context.Context, roleID *RoleID, permissionID *PermissionID) error
+	RemovePermissionFromRole(ctx context.Context, roleID *RoleID, permissionID *PermissionID) error
+	AssignPermissionsToRole(ctx context.Context, roleID *RoleID, permissionIDs []*PermissionID) error
+	RemovePermissionsFromRole(ctx context.Context, roleID *RoleID, permissionIDs []*PermissionID) error
+	
+	// 用户角色管理
+	AssignRoleToUser(ctx context.Context, userID *UserID, roleID *RoleID, assignedBy *UserID, expiresAt *time.Time) error
+	RemoveRoleFromUser(ctx context.Context, userID *UserID, roleID *RoleID, removedBy *UserID) error
+	AssignRolesToUser(ctx context.Context, userID *UserID, roleIDs []*RoleID, assignedBy *UserID, expiresAt *time.Time) error
+	RemoveRolesFromUser(ctx context.Context, userID *UserID, roleIDs []*RoleID, removedBy *UserID) error
+	
+	// 权限验证
+	ValidateUserPermission(ctx context.Context, userID *UserID, permissionCode string) (bool, error)
+	ValidateUserPermissions(ctx context.Context, userID *UserID, permissionCodes []string, requireAll bool) (bool, error)
+	ValidateAPIAccess(ctx context.Context, userID *UserID, resource ResourceType, action ActionType) (bool, error)
+	
+	// 权限查询
+	GetUserPermissions(ctx context.Context, userID *UserID) ([]*Permission, error)
+	GetUserRoles(ctx context.Context, userID *UserID) ([]*Role, error)
+	GetRolePermissions(ctx context.Context, roleID *RoleID) ([]*Permission, error)
+	
+	// 过期管理
+	ProcessExpiredUserRoles(ctx context.Context) error
+	ExtendUserRoleExpiration(ctx context.Context, userRoleID *UserRoleID, newExpiresAt *time.Time) error
+	
+	// 数据一致性
+	ValidateRoleIntegrity(ctx context.Context, roleID *RoleID) error
+	ValidatePermissionIntegrity(ctx context.Context, permissionID *PermissionID) error
+	ValidateUserRoleIntegrity(ctx context.Context, userID *UserID) error
+}
+
+// RBACQueryService RBAC查询服务接口
+type RBACQueryService interface {
+	// 权限查询
+	GetUserPermissionCodes(ctx context.Context, userID *UserID) ([]string, error)
+	GetUserPermissionsByResource(ctx context.Context, userID *UserID, resource ResourceType) ([]*Permission, error)
+	CheckUserPermission(ctx context.Context, userID *UserID, permissionCode string) (bool, error)
+	
+	// 角色查询
+	GetUserActiveRoles(ctx context.Context, userID *UserID) ([]*Role, error)
+	GetRoleUsers(ctx context.Context, roleID *RoleID) ([]*UserID, error)
+	
+	// 统计查询
+	GetPermissionUsageStatistics(ctx context.Context) (map[string]int64, error)
+	GetRoleUsageStatistics(ctx context.Context) (map[string]int64, error)
+	GetUserPermissionSummary(ctx context.Context, userID *UserID) (*UserPermissionSummary, error)
+	
+	// 搜索查询
+	SearchRoles(ctx context.Context, query string, limit, offset int) ([]*Role, int64, error)
+	SearchPermissions(ctx context.Context, query string, limit, offset int) ([]*Permission, int64, error)
+	SearchUserRoles(ctx context.Context, userID *UserID, query string, limit, offset int) ([]*UserRole, int64, error)
+}
