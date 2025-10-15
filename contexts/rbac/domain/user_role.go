@@ -50,10 +50,10 @@ func NewUserRole(userID *UserID, roleID *RoleID, assignedBy *UserID, expiresAt *
 
 	// 添加用户角色分配事件
 	userRole.AddDomainEvent(NewUserRoleAssignedEvent(
-		userRole.id.Value(),
 		userRole.userID.Value(),
 		userRole.roleID.Value(),
 		userRole.assignedBy.Value(),
+		userRole.assignedAt,
 		userRole.expiresAt,
 	))
 
@@ -183,9 +183,9 @@ func (ur *UserRole) MarkAsExpired() {
 
 		// 添加用户角色过期事件
 		ur.AddDomainEvent(NewUserRoleExpiredEvent(
-			ur.id.Value(),
 			ur.userID.Value(),
 			ur.roleID.Value(),
+			now,
 		))
 	}
 }
@@ -200,10 +200,10 @@ func (ur *UserRole) Remove(removedBy *UserID) error {
 
 	// 添加用户角色移除事件
 	ur.AddDomainEvent(NewUserRoleRemovedEvent(
-		ur.id.Value(),
 		ur.userID.Value(),
 		ur.roleID.Value(),
 		removedBy.Value(),
+		time.Now(),
 	))
 
 	return nil

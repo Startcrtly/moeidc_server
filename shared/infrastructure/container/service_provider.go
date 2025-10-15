@@ -1,4 +1,4 @@
-package infrastructure
+package container
 
 import (
 	"fmt"

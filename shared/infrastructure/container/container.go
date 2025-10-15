@@ -1,4 +1,4 @@
-package infrastructure
+package container
 
 import (
 	"fmt"
@@ -313,8 +313,6 @@ func (c *DefaultContainer) createInstance(desc *ServiceDescriptor) (interface{},
 		desc.Instance = instance
 	case Scoped:
 		c.scoped[desc.Name] = instance
-	default:
-		panic("unhandled default case")
 	}
 
 	return instance, nil

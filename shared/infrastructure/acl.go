@@ -3,6 +3,7 @@ package infrastructure
 import (
 	"context"
 	"fmt"
+	"log"
 )
 
 // AntiCorruptionLayer 防腐层接口
@@ -15,6 +16,39 @@ type AntiCorruptionLayer interface {
 	GetSourceContext() string
 	// GetTargetContext 获取目标上下文名称
 	GetTargetContext() string
+}
+
+// Logger 简单日志接口
+type Logger interface {
+	Debug(msg string, fields ...Field)
+	Info(msg string, fields ...Field)
+	Error(msg string, fields ...Field)
+}
+
+// Field 日志字段
+type Field struct {
+	Key   string
+	Value interface{}
+}
+
+// NewField 创建日志字段
+func NewField(key string, value interface{}) Field {
+	return Field{Key: key, Value: value}
+}
+
+// SimpleLogger 简单日志实现
+type SimpleLogger struct{}
+
+func (l *SimpleLogger) Debug(msg string, fields ...Field) {
+	log.Printf("[DEBUG] %s %v", msg, fields)
+}
+
+func (l *SimpleLogger) Info(msg string, fields ...Field) {
+	log.Printf("[INFO] %s %v", msg, fields)
+}
+
+func (l *SimpleLogger) Error(msg string, fields ...Field) {
+	log.Printf("[ERROR] %s %v", msg, fields)
 }
 
 // BaseAntiCorruptionLayer 防腐层基础实现

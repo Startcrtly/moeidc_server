@@ -20,6 +20,9 @@ type AuthorizationService interface {
 	ValidatePermissionRequirements(ctx context.Context, userID string, requirements []PermissionRequirement) (bool, error)
 	GetUserPermissionSummary(ctx context.Context, userID string) (*UserPermissionSummary, error)
 
+	// 缓存管理
+	InvalidateUserPermissionCache(ctx context.Context, userID string) error
+
 	// AddTokenToBlacklist Token黑名单管理
 	AddTokenToBlacklist(ctx context.Context, tokenString string, expiration time.Duration) error
 	IsTokenBlacklisted(ctx context.Context, tokenString string) (bool, error)
@@ -563,4 +566,95 @@ func (s *AuthorizationServiceImpl) WarmupUserPermissions(ctx context.Context, us
 		fmt.Sprintf("warmed up %d users", len(userPermissions)))
 
 	return nil
+}
+
+// GetUserPermissionsForAuth 获取用户权限信息用于认证上下文
+func (s *AuthorizationServiceImpl) GetUserPermissionsForAuth(ctx context.Context, userID string) (*UserPermissionsForAuth, error) {
+	if userID == "" {
+		return nil, sharedDomain.NewValidationError("user ID cannot be empty")
+	}
+
+	// 获取用户权限
+	permissions, err := s.GetUserPermissions(ctx, userID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get user permissions: %w", err)
+	}
+
+	// 获取用户角色
+	id, err := domain.NewUserIDFromString(userID)
+	if err != nil {
+		return nil, fmt.Errorf("invalid user ID: %w", err)
+	}
+
+	roles, err := s.rbacRepo.FindUserRoleNames(ctx, id)
+	if err != nil {
+		s.auditLogger.LogPermissionCheck(ctx, userID, "get_roles", false, "failed to get user roles: "+err.Error())
+		// 不因为角色获取失败而中断，返回空角色列表
+		roles = []string{}
+	}
+
+	return &UserPermissionsForAuth{
+		UserID:      userID,
+		Roles:       roles,
+		Permissions: permissions,
+		LastUpdated: time.Now(),
+		CacheHit:    false, // 由调用方设置
+	}, nil
+}
+
+// ValidateUserPermissionForAuth 验证用户权限用于认证上下文
+func (s *AuthorizationServiceImpl) ValidateUserPermissionForAuth(ctx context.Context, userID, permission string) (*PermissionValidationResult, error) {
+	if userID == "" || permission == "" {
+		return nil, sharedDomain.NewValidationError("user ID and permission cannot be empty")
+	}
+
+	// 检查权限
+	hasPermission, err := s.HasPermission(ctx, userID, permission)
+	if err != nil {
+		return nil, fmt.Errorf("failed to check permission: %w", err)
+	}
+
+	result := &PermissionValidationResult{
+		UserID:        userID,
+		Permission:    permission,
+		HasPermission: hasPermission,
+		ValidatedAt:   time.Now(),
+		CacheHit:      false, // 由调用方设置
+	}
+
+	// 如果有权限，获取授予权限的角色列表
+	if hasPermission {
+		id, err := domain.NewUserIDFromString(userID)
+		if err == nil {
+			if grantedBy, err := s.rbacRepo.FindRolesGrantingPermission(ctx, id, permission); err == nil {
+				result.GrantedBy = grantedBy
+			}
+		}
+	}
+
+	return result, nil
+}
+
+// GetUserRoles 获取用户角色列表
+func (s *AuthorizationServiceImpl) GetUserRoles(ctx context.Context, userID string) ([]string, error) {
+	if userID == "" {
+		return nil, sharedDomain.NewValidationError("user ID cannot be empty")
+	}
+
+	id, err := domain.NewUserIDFromString(userID)
+	if err != nil {
+		return nil, fmt.Errorf("invalid user ID: %w", err)
+	}
+
+	roles, err := s.rbacRepo.FindUserRoleNames(ctx, id)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get user roles: %w", err)
+	}
+
+	return roles, nil
+}
+
+// BatchGetUserPermissions 批量获取用户权限
+func (s *AuthorizationServiceImpl) BatchGetUserPermissions(ctx context.Context, userIDs []string) (map[string][]string, error) {
+	return s.batchGetUserPermissions(ctx, userIDs)
 }

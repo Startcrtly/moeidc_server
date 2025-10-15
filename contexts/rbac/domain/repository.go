@@ -135,6 +135,12 @@ type PermissionQueryRepository interface {
 	CountUsersWithPermission(ctx context.Context, permissionCode string) (int64, error)
 	GetPermissionUsageStats(ctx context.Context) (map[string]int64, error)
 	GetUserPermissionSummary(ctx context.Context, userID *UserID) (*UserPermissionSummary, error)
+
+	// FindUserRoleNames 获取用户角色名称列表
+	FindUserRoleNames(ctx context.Context, userID *UserID) ([]string, error)
+
+	// FindRolesGrantingPermission 查找授予指定权限的角色列表
+	FindRolesGrantingPermission(ctx context.Context, userID *UserID, permission string) ([]string, error)
 }
 
 // TransactionRepository 事务仓储接口

@@ -25,3 +25,18 @@ type DomainService interface {
 type ApplicationService interface {
 	// 应用服务的基础方法
 }
+
+// Cache 缓存接口
+type Cache interface {
+	Get(key string) (interface{}, error)
+	Set(key string, value interface{}, ttl time.Duration) error
+	Delete(key string) error
+	Exists(key string) (bool, error)
+	Clear() error
+}
+
+// HealthChecker 健康检查器接口
+type HealthChecker interface {
+	Name() string
+	Check() error
+}

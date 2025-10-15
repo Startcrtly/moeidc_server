@@ -1,4 +1,4 @@
-package infrastructure
+package logging
 
 import "context"
 
@@ -47,6 +47,18 @@ func (l LogLevel) String() string {
 	default:
 		return "unknown"
 	}
+}
+
+// LoggerConfig 日志配置
+type LoggerConfig struct {
+	Level      LogLevel `json:"level" yaml:"level"`
+	Format     string   `json:"format" yaml:"format"`
+	Output     string   `json:"output" yaml:"output"`
+	Filename   string   `json:"filename" yaml:"filename"`
+	MaxSize    int      `json:"max_size" yaml:"max_size"`
+	MaxAge     int      `json:"max_age" yaml:"max_age"`
+	MaxBackups int      `json:"max_backups" yaml:"max_backups"`
+	Compress   bool     `json:"compress" yaml:"compress"`
 }
 
 // LoggerFactory 日志工厂接口

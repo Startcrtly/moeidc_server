@@ -1027,3 +1027,41 @@ func (t *gormTransaction) Rollback() error {
 func (t *gormTransaction) Context() context.Context {
 	return t.tx.Statement.Context
 }
+
+// FindUserRoleNames 获取用户角色名称列表
+func (r *RBACRepository) FindUserRoleNames(ctx context.Context, userID *domain.UserID) ([]string, error) {
+	var roleNames []string
+	err := r.db.WithContext(ctx).
+		Table("roles r").
+		Select("r.name").
+		Joins("JOIN user_roles ur ON r.id = ur.role_id").
+		Where("ur.user_id = ? AND r.is_active = ? AND (ur.expires_at IS NULL OR ur.expires_at > ?)",
+			userID.Value(), true, time.Now().UnixMilli()).
+		Pluck("name", &roleNames).Error
+
+	if err != nil {
+		return nil, fmt.Errorf("failed to find user role names: %w", err)
+	}
+
+	return roleNames, nil
+}
+
+// FindRolesGrantingPermission 查找授予指定权限的角色列表
+func (r *RBACRepository) FindRolesGrantingPermission(ctx context.Context, userID *domain.UserID, permission string) ([]string, error) {
+	var roleNames []string
+	err := r.db.WithContext(ctx).
+		Table("roles r").
+		Select("r.name").
+		Joins("JOIN user_roles ur ON r.id = ur.role_id").
+		Joins("JOIN role_permissions rp ON r.id = rp.role_id").
+		Joins("JOIN permissions p ON rp.permission_id = p.id").
+		Where("ur.user_id = ? AND p.code = ? AND r.is_active = ? AND (ur.expires_at IS NULL OR ur.expires_at > ?)",
+			userID.Value(), permission, true, time.Now().UnixMilli()).
+		Pluck("name", &roleNames).Error
+
+	if err != nil {
+		return nil, fmt.Errorf("failed to find roles granting permission: %w", err)
+	}
+
+	return roleNames, nil
+}

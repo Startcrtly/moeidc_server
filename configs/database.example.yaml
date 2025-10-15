@@ -1,0 +1,53 @@
+# Database Configuration Example
+database:
+  host: localhost
+  port: 5432
+  database: moeserver
+  username: postgres
+  password: password
+  ssl_mode: disable
+  timezone: Asia/Shanghai
+  max_open_conns: 25
+  max_idle_conns: 5
+  conn_max_lifetime: 5m
+  conn_max_idle_time: 10m
+  log_level: warn
+  slow_threshold: 200ms
+
+# Migration Configuration
+migration:
+  auto_migrate: true
+  timeout: 5m
+  enable_validation: true
+  contexts:
+    - auth
+    - user
+    - rbac
+
+# Environment-specific configurations
+environments:
+  development:
+    database:
+      log_level: info
+      slow_threshold: 100ms
+    migration:
+      auto_migrate: true
+      enable_validation: true
+
+  production:
+    database:
+      max_open_conns: 50
+      max_idle_conns: 10
+      log_level: error
+      slow_threshold: 500ms
+    migration:
+      auto_migrate: false  # Manual migration in production
+      enable_validation: true
+
+  test:
+    database:
+      database: moeserver_test
+      log_level: silent
+    migration:
+      auto_migrate: true
+      enable_validation: false

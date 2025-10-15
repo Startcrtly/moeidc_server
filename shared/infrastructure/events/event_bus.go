@@ -1,4 +1,4 @@
-package infrastructure
+package events
 
 import (
 	"context"
@@ -22,6 +22,25 @@ type EventBus interface {
 	Unsubscribe(eventType string, handler EventHandler) error
 	Start(ctx context.Context) error
 	Stop(ctx context.Context) error
+}
+
+// Logger 日志接口
+type Logger interface {
+	Debug(msg string, fields ...Field)
+	Info(msg string, fields ...Field)
+	Warn(msg string, fields ...Field)
+	Error(msg string, fields ...Field)
+}
+
+// Field 日志字段
+type Field struct {
+	Key   string
+	Value interface{}
+}
+
+// NewField 创建日志字段
+func NewField(key string, value interface{}) Field {
+	return Field{Key: key, Value: value}
 }
 
 // AsyncEventBus 异步事件总线实现
@@ -70,17 +89,21 @@ func (bus *AsyncEventBus) Publish(ctx context.Context, events ...domain.Event) e
 	for _, event := range events {
 		select {
 		case bus.eventQueue <- eventMessage{ctx: ctx, event: event}:
-			bus.logger.Debug("Event published", 
-				NewField("event_type", event.EventType()),
-				NewField("event_id", event.EventID()),
-			)
+			if bus.logger != nil {
+				bus.logger.Debug("Event published", 
+					NewField("event_type", event.EventType()),
+					NewField("event_id", event.EventID()),
+				)
+			}
 		case <-ctx.Done():
 			return ctx.Err()
 		default:
-			bus.logger.Warn("Event queue is full, dropping event",
-				NewField("event_type", event.EventType()),
-				NewField("event_id", event.EventID()),
-			)
+			if bus.logger != nil {
+				bus.logger.Warn("Event queue is full, dropping event",
+					NewField("event_type", event.EventType()),
+					NewField("event_id", event.EventID()),
+				)
+			}
 		}
 	}
 
@@ -97,10 +120,12 @@ func (bus *AsyncEventBus) Subscribe(eventType string, handler EventHandler) erro
 	}
 
 	bus.handlers[eventType] = append(bus.handlers[eventType], handler)
-	bus.logger.Info("Event handler subscribed",
-		NewField("event_type", eventType),
-		NewField("handler_type", reflect.TypeOf(handler).String()),
-	)
+	if bus.logger != nil {
+		bus.logger.Info("Event handler subscribed",
+			NewField("event_type", eventType),
+			NewField("handler_type", reflect.TypeOf(handler).String()),
+		)
+	}
 
 	return nil
 }
@@ -118,10 +143,12 @@ func (bus *AsyncEventBus) Unsubscribe(eventType string, handler EventHandler) er
 	for i, h := range handlers {
 		if h == handler {
 			bus.handlers[eventType] = append(handlers[:i], handlers[i+1:]...)
-			bus.logger.Info("Event handler unsubscribed",
-				NewField("event_type", eventType),
-				NewField("handler_type", reflect.TypeOf(handler).String()),
-			)
+			if bus.logger != nil {
+				bus.logger.Info("Event handler unsubscribed",
+					NewField("event_type", eventType),
+					NewField("handler_type", reflect.TypeOf(handler).String()),
+				)
+			}
 			break
 		}
 	}
@@ -136,7 +163,9 @@ func (bus *AsyncEventBus) Start(ctx context.Context) error {
 	}
 
 	bus.running = true
-	bus.logger.Info("Starting event bus", NewField("worker_count", bus.workerCount))
+	if bus.logger != nil {
+		bus.logger.Info("Starting event bus", NewField("worker_count", bus.workerCount))
+	}
 
 	// 启动工作协程
 	for i := 0; i < bus.workerCount; i++ {
@@ -151,7 +180,9 @@ func (bus *AsyncEventBus) Start(ctx context.Context) error {
 		go worker.run()
 	}
 
-	bus.logger.Info("Event bus started successfully")
+	if bus.logger != nil {
+		bus.logger.Info("Event bus started successfully")
+	}
 	return nil
 }
 
@@ -161,7 +192,9 @@ func (bus *AsyncEventBus) Stop(ctx context.Context) error {
 		return nil
 	}
 
-	bus.logger.Info("Stopping event bus...")
+	if bus.logger != nil {
+		bus.logger.Info("Stopping event bus...")
+	}
 	bus.running = false
 
 	// 停止所有工作协程
@@ -178,9 +211,13 @@ func (bus *AsyncEventBus) Stop(ctx context.Context) error {
 
 	select {
 	case <-done:
-		bus.logger.Info("Event bus stopped successfully")
+		if bus.logger != nil {
+			bus.logger.Info("Event bus stopped successfully")
+		}
 	case <-ctx.Done():
-		bus.logger.Warn("Event bus stop timeout")
+		if bus.logger != nil {
+			bus.logger.Warn("Event bus stop timeout")
+		}
 		return ctx.Err()
 	}
 
@@ -192,19 +229,25 @@ func (bus *AsyncEventBus) Stop(ctx context.Context) error {
 func (w *worker) run() {
 	defer w.eventBus.wg.Done()
 
-	w.eventBus.logger.Debug("Event bus worker started", NewField("worker_id", w.id))
+	if w.eventBus.logger != nil {
+		w.eventBus.logger.Debug("Event bus worker started", NewField("worker_id", w.id))
+	}
 
 	for {
 		select {
 		case msg, ok := <-w.eventBus.eventQueue:
 			if !ok {
-				w.eventBus.logger.Debug("Event queue closed, worker stopping", NewField("worker_id", w.id))
+				if w.eventBus.logger != nil {
+					w.eventBus.logger.Debug("Event queue closed, worker stopping", NewField("worker_id", w.id))
+				}
 				return
 			}
 			w.handleEvent(msg)
 
 		case <-w.stopCh:
-			w.eventBus.logger.Debug("Worker stop signal received", NewField("worker_id", w.id))
+			if w.eventBus.logger != nil {
+				w.eventBus.logger.Debug("Worker stop signal received", NewField("worker_id", w.id))
+			}
 			return
 		}
 	}
@@ -219,30 +262,36 @@ func (w *worker) handleEvent(msg eventMessage) {
 	w.eventBus.mutex.RUnlock()
 
 	if len(handlers) == 0 {
-		w.eventBus.logger.Debug("No handlers found for event",
-			NewField("event_type", eventType),
-			NewField("worker_id", w.id),
-		)
+		if w.eventBus.logger != nil {
+			w.eventBus.logger.Debug("No handlers found for event",
+				NewField("event_type", eventType),
+				NewField("worker_id", w.id),
+			)
+		}
 		return
 	}
 
 	for _, handler := range handlers {
 		if handler.CanHandle(msg.event) {
 			if err := handler.Handle(msg.ctx, msg.event); err != nil {
-				w.eventBus.logger.Error("Event handler failed",
-					NewField("event_type", eventType),
-					NewField("event_id", msg.event.EventID()),
-					NewField("handler_type", reflect.TypeOf(handler).String()),
-					NewField("error", err.Error()),
-					NewField("worker_id", w.id),
-				)
+				if w.eventBus.logger != nil {
+					w.eventBus.logger.Error("Event handler failed",
+						NewField("event_type", eventType),
+						NewField("event_id", msg.event.EventID()),
+						NewField("handler_type", reflect.TypeOf(handler).String()),
+						NewField("error", err.Error()),
+						NewField("worker_id", w.id),
+					)
+				}
 			} else {
-				w.eventBus.logger.Debug("Event handled successfully",
-					NewField("event_type", eventType),
-					NewField("event_id", msg.event.EventID()),
-					NewField("handler_type", reflect.TypeOf(handler).String()),
-					NewField("worker_id", w.id),
-				)
+				if w.eventBus.logger != nil {
+					w.eventBus.logger.Debug("Event handled successfully",
+						NewField("event_type", eventType),
+						NewField("event_id", msg.event.EventID()),
+						NewField("handler_type", reflect.TypeOf(handler).String()),
+						NewField("worker_id", w.id),
+					)
+				}
 			}
 		}
 	}
@@ -275,12 +324,14 @@ func (bus *SyncEventBus) Publish(ctx context.Context, events ...domain.Event) er
 		for _, handler := range handlers {
 			if handler.CanHandle(event) {
 				if err := handler.Handle(ctx, event); err != nil {
-					bus.logger.Error("Event handler failed",
-						NewField("event_type", eventType),
-						NewField("event_id", event.EventID()),
-						NewField("handler_type", reflect.TypeOf(handler).String()),
-						NewField("error", err.Error()),
-					)
+					if bus.logger != nil {
+						bus.logger.Error("Event handler failed",
+							NewField("event_type", eventType),
+							NewField("event_id", event.EventID()),
+							NewField("handler_type", reflect.TypeOf(handler).String()),
+							NewField("error", err.Error()),
+						)
+					}
 					return err
 				}
 			}

@@ -1,4 +1,4 @@
-package infrastructure
+package monitoring
 
 import (
 	"context"
@@ -30,8 +30,6 @@ const (
 	HealthStatusWarning   HealthStatus = "warning"
 	HealthStatusUnknown   HealthStatus = "unknown"
 )
-
-// Note: HealthChecker interface is defined in application.go
 
 // OverallHealthResult 整体健康检查结果
 type OverallHealthResult struct {

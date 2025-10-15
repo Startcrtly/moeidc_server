@@ -21,6 +21,7 @@ type AuthService struct {
 	uow                infrastructure.UnitOfWork
 	eventBus           infrastructure.EventBus
 	cache              infrastructure.Cache
+	rbacACL            RBACPermissionService // 通过防腐层访问RBAC服务
 }
 
 // NewAuthService 创建认证服务
@@ -31,6 +32,7 @@ func NewAuthService(
 	uow infrastructure.UnitOfWork,
 	eventBus infrastructure.EventBus,
 	cache infrastructure.Cache,
+	rbacACL RBACPermissionService,
 ) *AuthService {
 	return &AuthService{
 		sessionRepo:        sessionRepo,
@@ -39,6 +41,7 @@ func NewAuthService(
 		uow:                uow,
 		eventBus:           eventBus,
 		cache:              cache,
+		rbacACL:            rbacACL,
 	}
 }
 
@@ -65,12 +68,23 @@ func (s *AuthService) Login(ctx context.Context, request *LoginRequest) (*LoginR
 	}()
 
 	// 这里需要调用用户上下文的服务来验证用户
-	// 暂时使用占位符逻辑
+	// 暂时使用占位符逻辑进行用户验证
 	userID := "temp-user-id" // 这将通过用户上下文服务获取
 	username := request.Username
 	email := "temp@example.com" // 这将通过用户上下文服务获取
-	roles := []string{"User"}   // 这将通过RBAC上下文服务获取
-	var permissions []string    // 这将通过RBAC上下文服务获取
+
+	// 通过RBAC防腐层获取用户权限信息
+	userPermissions, err := s.rbacACL.GetUserPermissionsForAuth(ctx, userID)
+	if err != nil {
+		err := s.uow.Rollback(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return nil, fmt.Errorf("获取用户权限失败: %w", err)
+	}
+
+	roles := userPermissions.Roles
+	permissions := userPermissions.Permissions
 
 	// 生成JWT令牌
 	expiresAt := time.Now().Add(24 * time.Hour) // 24小时过期
