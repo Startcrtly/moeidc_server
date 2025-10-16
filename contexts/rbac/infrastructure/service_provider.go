@@ -3,24 +3,23 @@ package infrastructure
 import (
 	"fmt"
 
-	"moeserver/contexts/rbac/application"
-	"moeserver/shared/infrastructure"
+	"moeserver/shared/infrastructure/container"
 )
 
 // RBACServiceProvider RBAC上下文服务提供者
 type RBACServiceProvider struct {
-	*infrastructure.BaseServiceProvider
+	*container.BaseServiceProvider
 }
 
 // NewRBACServiceProvider 创建RBAC服务提供者
 func NewRBACServiceProvider() *RBACServiceProvider {
 	return &RBACServiceProvider{
-		BaseServiceProvider: infrastructure.NewBaseServiceProvider("rbac", "RBAC context service provider"),
+		BaseServiceProvider: container.NewBaseServiceProvider("rbac", "RBAC context service provider"),
 	}
 }
 
 // Register 注册RBAC上下文相关服务
-func (p *RBACServiceProvider) Register(c infrastructure.Container) error {
+func (p *RBACServiceProvider) Register(c container.Container) error {
 	// 注册RBAC仓储
 	err := c.RegisterSingleton("rbac.repository", func() interface{} {
 		// 这里需要从容器获取数据库连接
@@ -81,7 +80,7 @@ func (p *RBACServiceProvider) Register(c infrastructure.Container) error {
 }
 
 // Boot 启动RBAC上下文服务
-func (p *RBACServiceProvider) Boot(c infrastructure.Container) error {
+func (p *RBACServiceProvider) Boot(c container.Container) error {
 	// 暂时不启动服务，等待依赖完善
 	return nil
 }

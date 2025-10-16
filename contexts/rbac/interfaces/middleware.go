@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"moeserver/contexts/rbac/application"
+	"moeserver/internal/infrastructure/logging"
 	"moeserver/shared/domain"
 	"moeserver/shared/infrastructure"
 
@@ -38,10 +39,10 @@ func (m *PermissionMiddleware) RequirePermission(permission string) gin.HandlerF
 		userID, err := m.getUserIDFromContext(c)
 		if err != nil {
 			m.logger.Warn("Permission check failed: no user ID",
-				infrastructure.NewField("path", c.Request.URL.Path),
-				infrastructure.NewField("method", c.Request.Method),
-				infrastructure.NewField("error", err.Error()))
-			
+				logging.NewField("path", c.Request.URL.Path),
+				logging.NewField("method", c.Request.Method),
+				logging.NewField("error", err.Error()))
+
 			m.formatter.Unauthorized(c, "用户身份验证失败")
 			c.Abort()
 			return
@@ -51,10 +52,10 @@ func (m *PermissionMiddleware) RequirePermission(permission string) gin.HandlerF
 		hasPermission, err := m.rbacService.HasPermission(c.Request.Context(), userID, permission)
 		if err != nil {
 			m.logger.Error("Permission check error",
-				infrastructure.NewField("user_id", userID),
-				infrastructure.NewField("permission", permission),
-				infrastructure.NewField("error", err.Error()))
-			
+				logging.NewField("user_id", userID),
+				logging.NewField("permission", permission),
+				logging.NewField("error", err.Error()))
+
 			m.formatter.InternalError(c, err)
 			c.Abort()
 			return
@@ -62,11 +63,11 @@ func (m *PermissionMiddleware) RequirePermission(permission string) gin.HandlerF
 
 		if !hasPermission {
 			m.logger.Warn("Permission denied",
-				infrastructure.NewField("user_id", userID),
-				infrastructure.NewField("permission", permission),
-				infrastructure.NewField("path", c.Request.URL.Path),
-				infrastructure.NewField("method", c.Request.Method))
-			
+				logging.NewField("user_id", userID),
+				logging.NewField("permission", permission),
+				logging.NewField("path", c.Request.URL.Path),
+				logging.NewField("method", c.Request.Method))
+
 			m.formatter.Forbidden(c, fmt.Sprintf("权限不足，需要权限: %s", permission))
 			c.Abort()
 			return
@@ -83,10 +84,10 @@ func (m *PermissionMiddleware) RequireAnyPermission(permissions ...string) gin.H
 		userID, err := m.getUserIDFromContext(c)
 		if err != nil {
 			m.logger.Warn("Permission check failed: no user ID",
-				infrastructure.NewField("path", c.Request.URL.Path),
-				infrastructure.NewField("method", c.Request.Method),
-				infrastructure.NewField("error", err.Error()))
-			
+				logging.NewField("path", c.Request.URL.Path),
+				logging.NewField("method", c.Request.Method),
+				logging.NewField("error", err.Error()))
+
 			m.formatter.Unauthorized(c, "用户身份验证失败")
 			c.Abort()
 			return
@@ -96,10 +97,10 @@ func (m *PermissionMiddleware) RequireAnyPermission(permissions ...string) gin.H
 		hasPermission, err := m.rbacService.HasAnyPermission(c.Request.Context(), userID, permissions)
 		if err != nil {
 			m.logger.Error("Permission check error",
-				infrastructure.NewField("user_id", userID),
-				infrastructure.NewField("permissions", strings.Join(permissions, ",")),
-				infrastructure.NewField("error", err.Error()))
-			
+				logging.NewField("user_id", userID),
+				logging.NewField("permissions", strings.Join(permissions, ",")),
+				logging.NewField("error", err.Error()))
+
 			m.formatter.InternalError(c, err)
 			c.Abort()
 			return
@@ -107,11 +108,11 @@ func (m *PermissionMiddleware) RequireAnyPermission(permissions ...string) gin.H
 
 		if !hasPermission {
 			m.logger.Warn("Permission denied",
-				infrastructure.NewField("user_id", userID),
-				infrastructure.NewField("permissions", strings.Join(permissions, ",")),
-				infrastructure.NewField("path", c.Request.URL.Path),
-				infrastructure.NewField("method", c.Request.Method))
-			
+				logging.NewField("user_id", userID),
+				logging.NewField("permissions", strings.Join(permissions, ",")),
+				logging.NewField("path", c.Request.URL.Path),
+				logging.NewField("method", c.Request.Method))
+
 			m.formatter.Forbidden(c, fmt.Sprintf("权限不足，需要以下权限之一: %s", strings.Join(permissions, ", ")))
 			c.Abort()
 			return
@@ -128,10 +129,10 @@ func (m *PermissionMiddleware) RequireAllPermissions(permissions ...string) gin.
 		userID, err := m.getUserIDFromContext(c)
 		if err != nil {
 			m.logger.Warn("Permission check failed: no user ID",
-				infrastructure.NewField("path", c.Request.URL.Path),
-				infrastructure.NewField("method", c.Request.Method),
-				infrastructure.NewField("error", err.Error()))
-			
+				logging.NewField("path", c.Request.URL.Path),
+				logging.NewField("method", c.Request.Method),
+				logging.NewField("error", err.Error()))
+
 			m.formatter.Unauthorized(c, "用户身份验证失败")
 			c.Abort()
 			return
@@ -141,10 +142,10 @@ func (m *PermissionMiddleware) RequireAllPermissions(permissions ...string) gin.
 		hasPermissions, err := m.rbacService.HasAllPermissions(c.Request.Context(), userID, permissions)
 		if err != nil {
 			m.logger.Error("Permission check error",
-				infrastructure.NewField("user_id", userID),
-				infrastructure.NewField("permissions", strings.Join(permissions, ",")),
-				infrastructure.NewField("error", err.Error()))
-			
+				logging.NewField("user_id", userID),
+				logging.NewField("permissions", strings.Join(permissions, ",")),
+				logging.NewField("error", err.Error()))
+
 			m.formatter.InternalError(c, err)
 			c.Abort()
 			return
@@ -152,11 +153,11 @@ func (m *PermissionMiddleware) RequireAllPermissions(permissions ...string) gin.
 
 		if !hasPermissions {
 			m.logger.Warn("Permission denied",
-				infrastructure.NewField("user_id", userID),
-				infrastructure.NewField("permissions", strings.Join(permissions, ",")),
-				infrastructure.NewField("path", c.Request.URL.Path),
-				infrastructure.NewField("method", c.Request.Method))
-			
+				logging.NewField("user_id", userID),
+				logging.NewField("permissions", strings.Join(permissions, ",")),
+				logging.NewField("path", c.Request.URL.Path),
+				logging.NewField("method", c.Request.Method))
+
 			m.formatter.Forbidden(c, fmt.Sprintf("权限不足，需要以下所有权限: %s", strings.Join(permissions, ", ")))
 			c.Abort()
 			return
@@ -173,10 +174,10 @@ func (m *PermissionMiddleware) RequireResourcePermission(resource, action string
 		userID, err := m.getUserIDFromContext(c)
 		if err != nil {
 			m.logger.Warn("Permission check failed: no user ID",
-				infrastructure.NewField("path", c.Request.URL.Path),
-				infrastructure.NewField("method", c.Request.Method),
-				infrastructure.NewField("error", err.Error()))
-			
+				logging.NewField("path", c.Request.URL.Path),
+				logging.NewField("method", c.Request.Method),
+				logging.NewField("error", err.Error()))
+
 			m.formatter.Unauthorized(c, "用户身份验证失败")
 			c.Abort()
 			return
@@ -187,20 +188,20 @@ func (m *PermissionMiddleware) RequireResourcePermission(resource, action string
 		if err != nil {
 			if domain.IsForbiddenError(err) {
 				m.logger.Warn("API access denied",
-					infrastructure.NewField("user_id", userID),
-					infrastructure.NewField("resource", resource),
-					infrastructure.NewField("action", action),
-					infrastructure.NewField("path", c.Request.URL.Path),
-					infrastructure.NewField("method", c.Request.Method))
-				
+					logging.NewField("user_id", userID),
+					logging.NewField("resource", resource),
+					logging.NewField("action", action),
+					logging.NewField("path", c.Request.URL.Path),
+					logging.NewField("method", c.Request.Method))
+
 				m.formatter.Forbidden(c, fmt.Sprintf("权限不足，无法访问资源 %s 的 %s 操作", resource, action))
 			} else {
 				m.logger.Error("API access validation error",
-					infrastructure.NewField("user_id", userID),
-					infrastructure.NewField("resource", resource),
-					infrastructure.NewField("action", action),
-					infrastructure.NewField("error", err.Error()))
-				
+					logging.NewField("user_id", userID),
+					logging.NewField("resource", resource),
+					logging.NewField("action", action),
+					logging.NewField("error", err.Error()))
+
 				m.formatter.InternalError(c, err)
 			}
 			c.Abort()
@@ -243,7 +244,7 @@ func RequestIDMiddleware() gin.HandlerFunc {
 }
 
 // LoggingMiddleware 日志中间件
-func LoggingMiddleware(logger infrastructure.Logger) gin.HandlerFunc {
+func LoggingMiddleware(logger logging.Logger) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		start := time.Now()
 		path := c.Request.URL.Path
@@ -304,16 +305,16 @@ func CORSMiddleware() gin.HandlerFunc {
 }
 
 // RecoveryMiddleware 恢复中间件
-func RecoveryMiddleware(logger infrastructure.Logger) gin.HandlerFunc {
+func RecoveryMiddleware(logger logging.Logger) gin.HandlerFunc {
 	return gin.CustomRecovery(func(c *gin.Context, recovered interface{}) {
 		requestID, _ := c.Get("request_id")
 
 		logger.Error("Panic recovered",
-			infrastructure.NewField("error", recovered),
-			infrastructure.NewField("path", c.Request.URL.Path),
-			infrastructure.NewField("method", c.Request.Method),
-			infrastructure.NewField("ip", c.ClientIP()),
-			infrastructure.NewField("request_id", requestID))
+			logging.NewField("error", recovered),
+			logging.NewField("path", c.Request.URL.Path),
+			logging.NewField("method", c.Request.Method),
+			logging.NewField("ip", c.ClientIP()),
+			logging.NewField("request_id", requestID))
 
 		formatter := NewResponseFormatter()
 		formatter.InternalError(c, fmt.Errorf("internal server error: %v", recovered))
@@ -321,24 +322,24 @@ func RecoveryMiddleware(logger infrastructure.Logger) gin.HandlerFunc {
 }
 
 // RateLimitMiddleware 限流中间件（简单实现）
-func RateLimitMiddleware(logger infrastructure.Logger) gin.HandlerFunc {
+func RateLimitMiddleware(logger logging.Logger) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		// 这里可以实现更复杂的限流逻辑
 		// 暂时只是记录请求
 		logger.Debug("Rate limit check",
-			infrastructure.NewField("ip", c.ClientIP()),
-			infrastructure.NewField("path", c.Request.URL.Path),
-			infrastructure.NewField("method", c.Request.Method))
-		
+			logging.NewField("ip", c.ClientIP()),
+			logging.NewField("path", c.Request.URL.Path),
+			logging.NewField("method", c.Request.Method))
+
 		c.Next()
 	}
 }
 
 // convertMapToFields 将map转换为Field切片
-func convertMapToFields(m map[string]interface{}) []infrastructure.Field {
-	fields := make([]infrastructure.Field, 0, len(m))
+func convertMapToFields(m map[string]interface{}) []logging.Field {
+	fields := make([]logging.Field, 0, len(m))
 	for k, v := range m {
-		fields = append(fields, infrastructure.NewField(k, v))
+		fields = append(fields, logging.NewField(k, v))
 	}
 	return fields
 }

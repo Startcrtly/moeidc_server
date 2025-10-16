@@ -6,21 +6,21 @@ import (
 	"strconv"
 	"strings"
 
+	"moeserver/internal/infrastructure/logging"
 	"moeserver/shared/domain"
-	"moeserver/shared/infrastructure"
 
 	"github.com/gin-gonic/gin"
 )
 
 // BaseHandler HTTP处理器基类
 type BaseHandler struct {
-	logger    infrastructure.Logger
+	logger    logging.Logger
 	formatter *ResponseFormatter
 	validator *RequestValidator
 }
 
 // NewBaseHandler 创建基础处理器
-func NewBaseHandler(logger infrastructure.Logger) *BaseHandler {
+func NewBaseHandler(logger logging.Logger) *BaseHandler {
 	return &BaseHandler{
 		logger:    logger,
 		formatter: NewResponseFormatter(),
@@ -32,8 +32,8 @@ func NewBaseHandler(logger infrastructure.Logger) *BaseHandler {
 func (h *BaseHandler) BindJSON(c *gin.Context, obj interface{}) error {
 	if err := c.ShouldBindJSON(obj); err != nil {
 		h.logger.Warn("JSON binding failed",
-			infrastructure.NewField("error", err.Error()),
-			infrastructure.NewField("path", c.Request.URL.Path))
+			logging.NewField("error", err.Error()),
+			logging.NewField("path", c.Request.URL.Path))
 		return fmt.Errorf("invalid JSON format: %w", err)
 	}
 	return nil
@@ -43,8 +43,8 @@ func (h *BaseHandler) BindJSON(c *gin.Context, obj interface{}) error {
 func (h *BaseHandler) BindQuery(c *gin.Context, obj interface{}) error {
 	if err := c.ShouldBindQuery(obj); err != nil {
 		h.logger.Warn("Query binding failed",
-			infrastructure.NewField("error", err.Error()),
-			infrastructure.NewField("path", c.Request.URL.Path))
+			logging.NewField("error", err.Error()),
+			logging.NewField("path", c.Request.URL.Path))
 		return fmt.Errorf("invalid query parameters: %w", err)
 	}
 	return nil
@@ -54,8 +54,8 @@ func (h *BaseHandler) BindQuery(c *gin.Context, obj interface{}) error {
 func (h *BaseHandler) BindURI(c *gin.Context, obj interface{}) error {
 	if err := c.ShouldBindUri(obj); err != nil {
 		h.logger.Warn("URI binding failed",
-			infrastructure.NewField("error", err.Error()),
-			infrastructure.NewField("path", c.Request.URL.Path))
+			logging.NewField("error", err.Error()),
+			logging.NewField("path", c.Request.URL.Path))
 		return fmt.Errorf("invalid URI parameters: %w", err)
 	}
 	return nil
@@ -132,9 +132,9 @@ func (h *BaseHandler) GetUserID(c *gin.Context) (string, error) {
 // HandleError 处理错误
 func (h *BaseHandler) HandleError(c *gin.Context, err error) {
 	h.logger.Error("处理器错误",
-		infrastructure.NewField("error", err.Error()),
-		infrastructure.NewField("path", c.Request.URL.Path),
-		infrastructure.NewField("method", c.Request.Method))
+		logging.NewField("error", err.Error()),
+		logging.NewField("path", c.Request.URL.Path),
+		logging.NewField("method", c.Request.Method))
 
 	// 根据错误类型返回适当的响应
 	switch e := err.(type) {

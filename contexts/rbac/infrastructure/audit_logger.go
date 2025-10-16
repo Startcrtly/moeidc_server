@@ -6,14 +6,14 @@ import (
 	"time"
 
 	"moeserver/contexts/rbac/application"
-	sharedInfra "moeserver/shared/infrastructure"
+	"moeserver/internal/infrastructure/logging"
 
 	"github.com/google/uuid"
 )
 
 // AuditLogger 审计日志实现
 type AuditLogger struct {
-	logger          sharedInfra.Logger
+	logger          logging.Logger
 	auditRepository application.AuditRepository
 }
 
@@ -21,7 +21,7 @@ type AuditLogger struct {
 var _ application.AuditLogger = (*AuditLogger)(nil)
 
 // NewAuditLogger 创建审计日志实例
-func NewAuditLogger(logger sharedInfra.Logger, auditRepository application.AuditRepository) *AuditLogger {
+func NewAuditLogger(logger logging.Logger, auditRepository application.AuditRepository) *AuditLogger {
 	return &AuditLogger{
 		logger:          logger,
 		auditRepository: auditRepository,
@@ -254,8 +254,8 @@ func (a *AuditLogger) logEntry(entry AuditLogEntry) {
 		ctx := context.Background()
 		if err := a.auditRepository.SaveAuditLog(ctx, auditLog); err != nil {
 			a.logger.Error("Failed to save audit log to database",
-				sharedInfra.NewField("error", err.Error()),
-				sharedInfra.NewField("audit_log_id", auditLog.ID))
+				logging.NewField("error", err.Error()),
+				logging.NewField("audit_log_id", auditLog.ID))
 		}
 	}
 
@@ -263,7 +263,7 @@ func (a *AuditLogger) logEntry(entry AuditLogEntry) {
 	data, err := json.Marshal(entry)
 	if err != nil {
 		a.logger.Error("Failed to marshal audit log entry",
-			sharedInfra.NewField("error", err.Error()))
+			logging.NewField("error", err.Error()))
 		return
 	}
 
@@ -271,18 +271,18 @@ func (a *AuditLogger) logEntry(entry AuditLogEntry) {
 	switch entry.EventType {
 	case "permission_denied", "api_access_denied":
 		a.logger.Warn("RBAC Audit",
-			sharedInfra.NewField("audit_log", string(data)))
+			logging.NewField("audit_log", string(data)))
 	case "security_event":
 		if severity, ok := entry.Context["severity"].(string); ok && severity == "high" {
 			a.logger.Error("RBAC Security Event",
-				sharedInfra.NewField("audit_log", string(data)))
+				logging.NewField("audit_log", string(data)))
 		} else {
 			a.logger.Warn("RBAC Security Event",
-				sharedInfra.NewField("audit_log", string(data)))
+				logging.NewField("audit_log", string(data)))
 		}
 	default:
 		a.logger.Info("RBAC Audit",
-			sharedInfra.NewField("audit_log", string(data)))
+			logging.NewField("audit_log", string(data)))
 	}
 }
 

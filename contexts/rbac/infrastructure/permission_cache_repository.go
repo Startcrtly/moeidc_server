@@ -38,7 +38,7 @@ const (
 func (r *PermissionCacheRepository) GetUserPermissions(ctx context.Context, userID string) ([]string, error) {
 	key := userPermissionPrefix + userID
 
-	value, err := r.cache.Get(ctx, key)
+	value, err := r.cache.Get(key)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get user permissions from cache: %w", err)
 	}
@@ -84,7 +84,7 @@ func (r *PermissionCacheRepository) SetUserPermissions(ctx context.Context, user
 		return fmt.Errorf("failed to marshal user permissions: %w", err)
 	}
 
-	if err := r.cache.Set(ctx, key, string(data), ttl); err != nil {
+	if err := r.cache.Set(key, string(data), ttl); err != nil {
 		return fmt.Errorf("failed to set user permissions cache: %w", err)
 	}
 
@@ -95,7 +95,7 @@ func (r *PermissionCacheRepository) SetUserPermissions(ctx context.Context, user
 func (r *PermissionCacheRepository) InvalidateUserPermissions(ctx context.Context, userID string) error {
 	key := userPermissionPrefix + userID
 
-	if err := r.cache.Delete(ctx, key); err != nil {
+	if err := r.cache.Delete(key); err != nil {
 		return fmt.Errorf("failed to invalidate user permissions cache: %w", err)
 	}
 
@@ -106,7 +106,7 @@ func (r *PermissionCacheRepository) InvalidateUserPermissions(ctx context.Contex
 func (r *PermissionCacheRepository) GetRolePermissions(ctx context.Context, roleID string) ([]string, error) {
 	key := rolePermissionPrefix + roleID
 
-	value, err := r.cache.Get(ctx, key)
+	value, err := r.cache.Get(key)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get role permissions from cache: %w", err)
 	}
@@ -152,7 +152,7 @@ func (r *PermissionCacheRepository) SetRolePermissions(ctx context.Context, role
 		return fmt.Errorf("failed to marshal role permissions: %w", err)
 	}
 
-	if err := r.cache.Set(ctx, key, string(data), ttl); err != nil {
+	if err := r.cache.Set(key, string(data), ttl); err != nil {
 		return fmt.Errorf("failed to set role permissions cache: %w", err)
 	}
 
@@ -163,7 +163,7 @@ func (r *PermissionCacheRepository) SetRolePermissions(ctx context.Context, role
 func (r *PermissionCacheRepository) InvalidateRolePermissions(ctx context.Context, roleID string) error {
 	key := rolePermissionPrefix + roleID
 
-	if err := r.cache.Delete(ctx, key); err != nil {
+	if err := r.cache.Delete(key); err != nil {
 		return fmt.Errorf("failed to invalidate role permissions cache: %w", err)
 	}
 
@@ -200,7 +200,7 @@ func (r *PermissionCacheRepository) AddTokenToBlacklist(ctx context.Context, tok
 	key := tokenBlacklistPrefix + fmt.Sprintf("%x", hash)
 
 	// 存储一个简单的标记值
-	if err := r.cache.Set(ctx, key, "blacklisted", expiration); err != nil {
+	if err := r.cache.Set(key, "blacklisted", expiration); err != nil {
 		return fmt.Errorf("failed to add token to blacklist: %w", err)
 	}
 
@@ -213,7 +213,7 @@ func (r *PermissionCacheRepository) IsTokenBlacklisted(ctx context.Context, toke
 	hash := sha256.Sum256([]byte(tokenString))
 	key := tokenBlacklistPrefix + fmt.Sprintf("%x", hash)
 
-	exists, err := r.cache.Exists(ctx, key)
+	exists, err := r.cache.Exists(key)
 	if err != nil {
 		return false, fmt.Errorf("failed to check token blacklist: %w", err)
 	}
@@ -223,40 +223,14 @@ func (r *PermissionCacheRepository) IsTokenBlacklisted(ctx context.Context, toke
 
 // InvalidateUserPermissionsByPattern 根据模式使用户权限缓存失效
 func (r *PermissionCacheRepository) InvalidateUserPermissionsByPattern(ctx context.Context, pattern string) error {
-	// 获取匹配的键
-	keys, err := r.cache.Keys(ctx, userPermissionPrefix+pattern)
-	if err != nil {
-		return fmt.Errorf("failed to get cache keys by pattern: %w", err)
-	}
-
-	// 批量删除
-	for _, key := range keys {
-		if err := r.cache.Delete(ctx, key); err != nil {
-			// 记录错误但继续处理其他键
-			continue
-		}
-	}
-
-	return nil
+	// 当前缓存接口不支持按模式获取键，返回不支持错误
+	return fmt.Errorf("pattern-based cache invalidation not supported by current cache interface")
 }
 
 // InvalidateRolePermissionsByPattern 根据模式使角色权限缓存失效
 func (r *PermissionCacheRepository) InvalidateRolePermissionsByPattern(ctx context.Context, pattern string) error {
-	// 获取匹配的键
-	keys, err := r.cache.Keys(ctx, rolePermissionPrefix+pattern)
-	if err != nil {
-		return fmt.Errorf("failed to get cache keys by pattern: %w", err)
-	}
-
-	// 批量删除
-	for _, key := range keys {
-		if err := r.cache.Delete(ctx, key); err != nil {
-			// 记录错误但继续处理其他键
-			continue
-		}
-	}
-
-	return nil
+	// 当前缓存接口不支持按模式获取键，返回不支持错误
+	return fmt.Errorf("pattern-based cache invalidation not supported by current cache interface")
 }
 
 // WarmupUserPermissions 预热用户权限缓存
@@ -283,29 +257,12 @@ func (r *PermissionCacheRepository) WarmupRolePermissions(ctx context.Context, r
 
 // GetCacheStats 获取缓存统计信息
 func (r *PermissionCacheRepository) GetCacheStats(ctx context.Context) (*application.CacheStats, error) {
-	// 获取用户权限缓存键数量
-	userKeys, err := r.cache.Keys(ctx, userPermissionPrefix+"*")
-	if err != nil {
-		return nil, fmt.Errorf("failed to get user permission keys: %w", err)
-	}
-
-	// 获取角色权限缓存键数量
-	roleKeys, err := r.cache.Keys(ctx, rolePermissionPrefix+"*")
-	if err != nil {
-		return nil, fmt.Errorf("failed to get role permission keys: %w", err)
-	}
-
-	// 获取黑名单token数量
-	blacklistKeys, err := r.cache.Keys(ctx, tokenBlacklistPrefix+"*")
-	if err != nil {
-		return nil, fmt.Errorf("failed to get blacklist keys: %w", err)
-	}
-
+	// 当前缓存接口不支持获取键列表，返回默认统计信息
 	return &application.CacheStats{
-		UserPermissionCount:   len(userKeys),
-		RolePermissionCount:   len(roleKeys),
-		BlacklistedTokenCount: len(blacklistKeys),
-		TotalKeys:             len(userKeys) + len(roleKeys) + len(blacklistKeys),
+		UserPermissionCount:   0,
+		RolePermissionCount:   0,
+		BlacklistedTokenCount: 0,
+		TotalKeys:             0,
 	}, nil
 }
 

@@ -35,7 +35,7 @@ func NewRole(name, description string) (*Role, error) {
 	}
 
 	// 添加角色创建事件
-	role.AddDomainEvent(NewRoleCreatedEvent(role.id.Value(), role.name))
+	role.AddDomainEvent(NewRoleCreatedEvent(role.id.Value(), role.name, role.description, ""))
 
 	return role, nil
 }
@@ -113,12 +113,11 @@ func (r *Role) UpdateName(name string) error {
 		return err
 	}
 
-	oldName := r.name
 	r.name = strings.TrimSpace(name)
 	r.IncrementVersion()
 
 	// 添加角色更新事件
-	r.AddDomainEvent(NewRoleUpdatedEvent(r.id.Value(), oldName, r.name))
+	r.AddDomainEvent(NewRoleUpdatedEvent(r.id.Value(), r.name, r.description, ""))
 
 	return nil
 }

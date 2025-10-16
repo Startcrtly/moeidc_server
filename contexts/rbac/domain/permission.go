@@ -153,8 +153,10 @@ func NewPermission(code, name, description string, resource ResourceType, action
 	permission.AddDomainEvent(NewPermissionCreatedEvent(
 		permission.id.Value(),
 		permission.code.Value(),
-		string(permission.resource),
-		string(permission.action),
+		permission.name,
+		permission.resource,
+		permission.action,
+		"",
 	))
 
 	return permission, nil
@@ -243,7 +245,7 @@ func (p *Permission) UpdateName(name string) error {
 	p.IncrementVersion()
 
 	// 添加权限更新事件
-	p.AddDomainEvent(NewPermissionUpdatedEvent(p.id.Value(), oldName, p.name))
+	p.AddDomainEvent(NewPermissionUpdatedEvent(p.id.Value(), oldName, p.name, ""))
 
 	return nil
 }

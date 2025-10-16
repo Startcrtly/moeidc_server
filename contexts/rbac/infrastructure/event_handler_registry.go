@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"moeserver/contexts/rbac/application"
+	"moeserver/shared/domain"
 	"moeserver/shared/infrastructure"
 )
 
@@ -51,25 +52,28 @@ func NewEventHandlerRegistry(
 // RegisterEventHandlers 注册所有事件处理器
 func (registry *EventHandlerRegistry) RegisterEventHandlers() error {
 	// 注册用户创建事件处理器
+	userCreatedEventType := registry.userCreatedEventHandler.GetEventType()
 	if err := registry.eventBus.Subscribe(
-		registry.userCreatedEventHandler.GetEventType(),
-		registry.createEventHandler(registry.userCreatedEventHandler.Handle),
+		userCreatedEventType,
+		registry.createEventHandler(registry.userCreatedEventHandler.Handle, userCreatedEventType),
 	); err != nil {
 		return fmt.Errorf("failed to register user created event handler: %w", err)
 	}
 
 	// 注册用户角色分配事件处理器
+	userRoleAssignedEventType := registry.userRoleAssignedEventHandler.GetEventType()
 	if err := registry.eventBus.Subscribe(
-		registry.userRoleAssignedEventHandler.GetEventType(),
-		registry.createEventHandler(registry.userRoleAssignedEventHandler.Handle),
+		userRoleAssignedEventType,
+		registry.createEventHandler(registry.userRoleAssignedEventHandler.Handle, userRoleAssignedEventType),
 	); err != nil {
 		return fmt.Errorf("failed to register user role assigned event handler: %w", err)
 	}
 
 	// 注册用户角色移除事件处理器
+	userRoleRemovedEventType := registry.userRoleRemovedEventHandler.GetEventType()
 	if err := registry.eventBus.Subscribe(
-		registry.userRoleRemovedEventHandler.GetEventType(),
-		registry.createEventHandler(registry.userRoleRemovedEventHandler.Handle),
+		userRoleRemovedEventType,
+		registry.createEventHandler(registry.userRoleRemovedEventHandler.Handle, userRoleRemovedEventType),
 	); err != nil {
 		return fmt.Errorf("failed to register user role removed event handler: %w", err)
 	}
@@ -78,25 +82,37 @@ func (registry *EventHandlerRegistry) RegisterEventHandlers() error {
 	return nil
 }
 
+// eventHandlerWrapper 事件处理器包装器
+type eventHandlerWrapper struct {
+	handler   func(context.Context, interface{}) error
+	eventType string
+	logger    infrastructure.Logger
+}
+
+// Handle 实现EventHandler接口
+func (w *eventHandlerWrapper) Handle(ctx context.Context, event domain.Event) error {
+	w.logger.Debug(fmt.Sprintf("Processing event: %s (ID: %s)", event.EventType(), event.EventID()))
+
+	if err := w.handler(ctx, event); err != nil {
+		w.logger.Error(fmt.Sprintf("Event handler failed for %s (ID: %s): %v", event.EventType(), event.EventID(), err))
+		return err
+	}
+
+	w.logger.Debug(fmt.Sprintf("Event processed successfully: %s (ID: %s)", event.EventType(), event.EventID()))
+	return nil
+}
+
+// CanHandle 实现EventHandler接口
+func (w *eventHandlerWrapper) CanHandle(event domain.Event) bool {
+	return event.EventType() == w.eventType
+}
+
 // createEventHandler 创建事件处理器包装器
-func (registry *EventHandlerRegistry) createEventHandler(handler func(context.Context, interface{}) error) infrastructure.EventHandler {
-	return func(ctx context.Context, event interface{}) error {
-		registry.logger.Debug("Processing event",
-			infrastructure.NewField("event_type", fmt.Sprintf("%T", event)),
-		)
-
-		if err := handler(ctx, event); err != nil {
-			registry.logger.Error("Event handler failed",
-				infrastructure.NewField("event_type", fmt.Sprintf("%T", event)),
-				infrastructure.NewField("error", err.Error()),
-			)
-			return err
-		}
-
-		registry.logger.Debug("Event processed successfully",
-			infrastructure.NewField("event_type", fmt.Sprintf("%T", event)),
-		)
-		return nil
+func (registry *EventHandlerRegistry) createEventHandler(handler func(context.Context, interface{}) error, eventType string) infrastructure.EventHandler {
+	return &eventHandlerWrapper{
+		handler:   handler,
+		eventType: eventType,
+		logger:    registry.logger,
 	}
 }
 

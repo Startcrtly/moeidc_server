@@ -105,6 +105,86 @@ func NewRoleDeletedEvent(roleID, roleName, deletedBy string) *RoleDeletedEvent {
 	}
 }
 
+// RoleActivatedEvent 角色激活事件
+type RoleActivatedEvent struct {
+	*domain.BaseDomainEvent
+	RoleID   string `json:"role_id"`
+	RoleName string `json:"role_name"`
+}
+
+// NewRoleActivatedEvent 创建角色激活事件
+func NewRoleActivatedEvent(roleID, roleName string) *RoleActivatedEvent {
+	return &RoleActivatedEvent{
+		BaseDomainEvent: domain.NewBaseDomainEvent("rbac.role.activated", roleID, "Role", 1),
+		RoleID:          roleID,
+		RoleName:        roleName,
+	}
+}
+
+// RoleDeactivatedEvent 角色停用事件
+type RoleDeactivatedEvent struct {
+	*domain.BaseDomainEvent
+	RoleID   string `json:"role_id"`
+	RoleName string `json:"role_name"`
+}
+
+// NewRoleDeactivatedEvent 创建角色停用事件
+func NewRoleDeactivatedEvent(roleID, roleName string) *RoleDeactivatedEvent {
+	return &RoleDeactivatedEvent{
+		BaseDomainEvent: domain.NewBaseDomainEvent("rbac.role.deactivated", roleID, "Role", 1),
+		RoleID:          roleID,
+		RoleName:        roleName,
+	}
+}
+
+// PermissionAssignedToRoleEvent 权限分配给角色事件
+type PermissionAssignedToRoleEvent struct {
+	*domain.BaseDomainEvent
+	RoleID       string `json:"role_id"`
+	PermissionID string `json:"permission_id"`
+}
+
+// NewPermissionAssignedToRoleEvent 创建权限分配给角色事件
+func NewPermissionAssignedToRoleEvent(roleID, permissionID string) *PermissionAssignedToRoleEvent {
+	return &PermissionAssignedToRoleEvent{
+		BaseDomainEvent: domain.NewBaseDomainEvent("rbac.permission.assigned_to_role", roleID, "Role", 1),
+		RoleID:          roleID,
+		PermissionID:    permissionID,
+	}
+}
+
+// PermissionRemovedFromRoleEvent 权限从角色移除事件
+type PermissionRemovedFromRoleEvent struct {
+	*domain.BaseDomainEvent
+	RoleID       string `json:"role_id"`
+	PermissionID string `json:"permission_id"`
+}
+
+// NewPermissionRemovedFromRoleEvent 创建权限从角色移除事件
+func NewPermissionRemovedFromRoleEvent(roleID, permissionID string) *PermissionRemovedFromRoleEvent {
+	return &PermissionRemovedFromRoleEvent{
+		BaseDomainEvent: domain.NewBaseDomainEvent("rbac.permission.removed_from_role", roleID, "Role", 1),
+		RoleID:          roleID,
+		PermissionID:    permissionID,
+	}
+}
+
+// RolePermissionsClearedEvent 角色权限清空事件
+type RolePermissionsClearedEvent struct {
+	*domain.BaseDomainEvent
+	RoleID        string   `json:"role_id"`
+	PermissionIDs []string `json:"permission_ids"`
+}
+
+// NewRolePermissionsClearedEvent 创建角色权限清空事件
+func NewRolePermissionsClearedEvent(roleID string, permissionIDs []string) *RolePermissionsClearedEvent {
+	return &RolePermissionsClearedEvent{
+		BaseDomainEvent: domain.NewBaseDomainEvent("rbac.role.permissions_cleared", roleID, "Role", 1),
+		RoleID:          roleID,
+		PermissionIDs:   permissionIDs,
+	}
+}
+
 // PermissionCreatedEvent 权限创建事件
 type PermissionCreatedEvent struct {
 	*domain.BaseDomainEvent
@@ -126,6 +206,26 @@ func NewPermissionCreatedEvent(permissionID, permissionCode, name string, resour
 		Resource:        resource,
 		Action:          action,
 		CreatedBy:       createdBy,
+	}
+}
+
+// PermissionUpdatedEvent 权限更新事件
+type PermissionUpdatedEvent struct {
+	*domain.BaseDomainEvent
+	PermissionID string `json:"permission_id"`
+	OldName      string `json:"old_name"`
+	NewName      string `json:"new_name"`
+	UpdatedBy    string `json:"updated_by"`
+}
+
+// NewPermissionUpdatedEvent 创建权限更新事件
+func NewPermissionUpdatedEvent(permissionID, oldName, newName, updatedBy string) *PermissionUpdatedEvent {
+	return &PermissionUpdatedEvent{
+		BaseDomainEvent: domain.NewBaseDomainEvent("rbac.permission.updated", permissionID, "Permission", 1),
+		PermissionID:    permissionID,
+		OldName:         oldName,
+		NewName:         newName,
+		UpdatedBy:       updatedBy,
 	}
 }
 
