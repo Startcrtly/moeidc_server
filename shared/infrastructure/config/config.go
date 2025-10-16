@@ -81,6 +81,7 @@ type LoggingConfig struct {
 // SecurityConfig 安全配置
 type SecurityConfig struct {
 	JWTSecret             string        `yaml:"jwt_secret" json:"jwt_secret"`
+	JWTIssuer             string        `yaml:"jwt_issuer" json:"jwt_issuer"`
 	JWTExpiration         time.Duration `yaml:"jwt_expiration" json:"jwt_expiration"`
 	RefreshExpiration     time.Duration `yaml:"refresh_expiration" json:"refresh_expiration"`
 	PasswordMinLength     int           `yaml:"password_min_length" json:"password_min_length"`
@@ -148,6 +149,7 @@ func DefaultConfig() Config {
 		},
 		Security: SecurityConfig{
 			JWTSecret:             "your-secret-key",
+			JWTIssuer:             "moeserver-auth",
 			JWTExpiration:         24 * time.Hour,
 			RefreshExpiration:     7 * 24 * time.Hour,
 			PasswordMinLength:     8,
@@ -207,8 +209,16 @@ func (c *Config) LoadFromEnv() {
 	}
 
 	// Security
-	if secret := os.Getenv("JWT_SECRET"); secret != "" {
+	if secret := os.Getenv("JWT_SECRET_KEY"); secret != "" {
 		c.Security.JWTSecret = secret
+	}
+	if issuer := os.Getenv("JWT_ISSUER"); issuer != "" {
+		c.Security.JWTIssuer = issuer
+	}
+	if duration := os.Getenv("JWT_DURATION"); duration != "" {
+		if d, err := time.ParseDuration(duration); err == nil {
+			c.Security.JWTExpiration = d
+		}
 	}
 }
 

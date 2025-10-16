@@ -51,6 +51,7 @@ logging:
 
 security:
   jwt_secret: "your-very-secure-jwt-secret-key-at-least-32-characters-long"
+  jwt_issuer: "moeserver-auth"
   jwt_expiration: "24h"
   refresh_expiration: "168h" # 7 days
   password_min_length: 8

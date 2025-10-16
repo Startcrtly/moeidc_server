@@ -5,10 +5,13 @@ import (
 
 	"moeserver/contexts/auth/application"
 	"moeserver/contexts/auth/domain"
+	rbacApp "moeserver/contexts/rbac/application"
 	userApp "moeserver/contexts/user/application"
 	userDomain "moeserver/contexts/user/domain"
+	internalPersistence "moeserver/internal/infrastructure/persistence"
 	"moeserver/shared/infrastructure"
 	aclInfra "moeserver/shared/infrastructure/acl"
+	"moeserver/shared/infrastructure/config"
 	"moeserver/shared/infrastructure/container"
 	"moeserver/shared/infrastructure/events"
 	"moeserver/shared/infrastructure/persistence"
@@ -52,7 +55,14 @@ func (provider *AuthServiceProvider) RegisterServices() error {
 
 	// 注册JWT服务
 	err = provider.container.RegisterSingleton("auth.jwt_service", func() interface{} {
-		return NewJWTService("your-secret-key") // TODO: 从配置中获取密钥
+		configManager := provider.container.Get("shared.config").(*config.Manager)
+
+		// 从配置中获取JWT参数
+		secretKey := configManager.GetString("security.jwtsecret")
+		issuer := configManager.GetString("security.jwtissuer")
+		tokenDuration := configManager.GetDuration("security.jwtexpiration")
+
+		return NewJWTService(secretKey, issuer, tokenDuration)
 	})
 	if err != nil {
 		return fmt.Errorf("failed to register JWT service: %w", err)
@@ -60,7 +70,16 @@ func (provider *AuthServiceProvider) RegisterServices() error {
 
 	// 注册RBAC权限服务（防腐层）
 	err = provider.container.RegisterSingleton("auth.rbac_permission_service", func() interface{} {
-		return NewRBACPermissionACL() // TODO: 实现RBAC防腐层
+		// 获取RBAC服务依赖
+		rbacService := provider.container.Get("rbac.auth_service").(rbacApp.RBACAuthService)
+
+		// 获取DragonflyDB缓存
+		cache := provider.container.Get("rbac.cache").(internalPersistence.RBACCache)
+
+		// 获取日志服务
+		logger := provider.container.Get("shared.logger").(aclInfra.Logger)
+
+		return NewRBACPermissionACL(rbacService, cache, logger)
 	})
 	if err != nil {
 		return fmt.Errorf("failed to register RBAC permission service: %w", err)

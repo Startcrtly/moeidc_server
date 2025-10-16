@@ -34,12 +34,30 @@ type (
 
 // PermissionCacheStats 权限缓存统计信息
 type PermissionCacheStats struct {
+	// 基础统计信息
 	UserPermissionCount       int       `json:"user_permission_count"`
 	PermissionValidationCount int       `json:"permission_validation_count"`
 	CacheHitRatio             float64   `json:"cache_hit_ratio"`
 	TotalRequests             int64     `json:"total_requests"`
 	CacheHits                 int64     `json:"cache_hits"`
 	LastUpdated               time.Time `json:"last_updated"`
+
+	// 缓存大小统计
+	TotalCacheSize           int64 `json:"total_cache_size"`
+	UserPermissionsCacheSize int64 `json:"user_permissions_cache_size"`
+	RolePermissionsCacheSize int64 `json:"role_permissions_cache_size"`
+	UserRolesCacheSize       int64 `json:"user_roles_cache_size"`
+	PermissionCheckCacheSize int64 `json:"permission_check_cache_size"`
+
+	// 内存使用统计
+	MemoryUsage int64 `json:"memory_usage_bytes"`
+
+	// 性能统计
+	AverageResponseTime float64 `json:"average_response_time_ms"`
+	MaxResponseTime     float64 `json:"max_response_time_ms"`
+	MinResponseTime     float64 `json:"min_response_time_ms"`
+	CacheEfficiency     float64 `json:"cache_efficiency"`
+	InvalidationCount   int64   `json:"invalidation_count"`
 }
 
 // UserAuthenticationService 用户认证服务接口
