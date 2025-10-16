@@ -24,11 +24,11 @@ func (r *LoginRequest) Validate() error {
 	if r.Username == "" {
 		return fmt.Errorf("用户名不能为空")
 	}
-	
+
 	if r.Password == "" {
 		return fmt.Errorf("密码不能为空")
 	}
-	
+
 	return nil
 }
 
@@ -161,4 +161,16 @@ func (r *InvalidateUserSessionsRequest) Validate() error {
 		return fmt.Errorf("用户ID不能为空")
 	}
 	return nil
+}
+
+// AuthenticatedUser 认证用户信息
+type AuthenticatedUser struct {
+	// ID 用户唯一标识
+	ID string `json:"id"`
+	// Username 用户名
+	Username string `json:"username"`
+	// Email 邮箱地址
+	Email string `json:"email"`
+	// IsActive 用户是否激活
+	IsActive bool `json:"is_active"`
 }

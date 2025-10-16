@@ -22,10 +22,10 @@ func NewMemoryCache() *MemoryCache {
 	cache := &MemoryCache{
 		items: make(map[string]*cacheItem),
 	}
-	
+
 	// 启动清理协程
 	go cache.cleanup()
-	
+
 	return cache
 }
 
@@ -135,11 +135,8 @@ func (c *MemoryCache) cleanup() {
 	ticker := time.NewTicker(time.Minute)
 	defer ticker.Stop()
 
-	for {
-		select {
-		case <-ticker.C:
-			c.cleanupExpired()
-		}
+	for range ticker.C {
+		c.cleanupExpired()
 	}
 }
 

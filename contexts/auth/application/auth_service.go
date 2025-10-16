@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"time"
 
@@ -23,7 +24,8 @@ type AuthService struct {
 	uow                persistence.UnitOfWork
 	eventBus           events.EventBus
 	cache              infrastructure.Cache
-	rbacACL            RBACPermissionService // 通过防腐层访问RBAC服务
+	rbacACL            RBACPermissionService     // 通过防腐层访问RBAC服务
+	userAuthService    UserAuthenticationService // 用户认证服务
 }
 
 // NewAuthService 创建认证服务
@@ -35,6 +37,7 @@ func NewAuthService(
 	eventBus events.EventBus,
 	cache infrastructure.Cache,
 	rbacACL RBACPermissionService,
+	userAuthService UserAuthenticationService,
 ) *AuthService {
 	return &AuthService{
 		sessionRepo:        sessionRepo,
@@ -44,6 +47,7 @@ func NewAuthService(
 		eventBus:           eventBus,
 		cache:              cache,
 		rbacACL:            rbacACL,
+		userAuthService:    userAuthService,
 	}
 }
 
@@ -69,20 +73,31 @@ func (s *AuthService) Login(ctx context.Context, request *LoginRequest) (*LoginR
 		}
 	}()
 
-	// 这里需要调用用户上下文的服务来验证用户
-	// 暂时使用占位符逻辑进行用户验证
-	userID := "temp-user-id" // 这将通过用户上下文服务获取
-	username := request.Username
-	email := "temp@example.com" // 这将通过用户上下文服务获取
+	// 验证用户凭据
+	authenticatedUser, err := s.userAuthService.ValidateCredentials(ctx, request.Username, request.Password)
+	if err != nil {
+		// 确保事务回滚，但保留原始认证错误
+		if rollbackErr := s.uow.Rollback(ctx); rollbackErr != nil {
+			// 记录回滚错误但返回原始认证错误
+			fmt.Printf("事务回滚失败: %v\n", rollbackErr)
+		}
+		// 返回适当的认证错误响应
+		return nil, s.handleAuthenticationError(err)
+	}
+
+	userID := authenticatedUser.ID
+	username := authenticatedUser.Username
+	email := authenticatedUser.Email
 
 	// 通过RBAC防腐层获取用户权限信息
 	userPermissions, err := s.rbacACL.GetUserPermissionsForAuth(ctx, userID)
 	if err != nil {
-		err := s.uow.Rollback(ctx)
-		if err != nil {
-			return nil, err
+		// 确保事务回滚，但保留原始错误
+		if rollbackErr := s.uow.Rollback(ctx); rollbackErr != nil {
+			fmt.Printf("事务回滚失败: %v\n", rollbackErr)
 		}
-		return nil, fmt.Errorf("获取用户权限失败: %w", err)
+		// 权限获取失败应该返回基础设施错误
+		return nil, shareddomain.NewInfrastructureError("权限服务暂时不可用")
 	}
 
 	roles := userPermissions.Roles
@@ -92,21 +107,23 @@ func (s *AuthService) Login(ctx context.Context, request *LoginRequest) (*LoginR
 	expiresAt := time.Now().Add(24 * time.Hour) // 24小时过期
 	jwtToken, err := s.jwtService.GenerateToken(userID, username, email, roles, permissions, true, expiresAt)
 	if err != nil {
-		err := s.uow.Rollback(ctx)
-		if err != nil {
-			return nil, err
+		// 确保事务回滚
+		if rollbackErr := s.uow.Rollback(ctx); rollbackErr != nil {
+			fmt.Printf("事务回滚失败: %v\n", rollbackErr)
 		}
-		return nil, fmt.Errorf("生成JWT令牌失败: %w", err)
+		// JWT生成失败是基础设施问题
+		return nil, shareddomain.NewInfrastructureError("令牌生成服务暂时不可用")
 	}
 
 	// 生成会话ID
 	sessionID, err := s.generateSessionID()
 	if err != nil {
-		err := s.uow.Rollback(ctx)
-		if err != nil {
-			return nil, err
+		// 确保事务回滚
+		if rollbackErr := s.uow.Rollback(ctx); rollbackErr != nil {
+			fmt.Printf("事务回滚失败: %v\n", rollbackErr)
 		}
-		return nil, fmt.Errorf("生成会话ID失败: %w", err)
+		// 会话ID生成失败是基础设施问题
+		return nil, shareddomain.NewInfrastructureError("会话服务暂时不可用")
 	}
 
 	// 创建客户端信息
@@ -119,20 +136,22 @@ func (s *AuthService) Login(ctx context.Context, request *LoginRequest) (*LoginR
 	// 创建会话
 	session, err := domain.NewSession(sessionID, userID, jwtToken, "", expiresAt, clientInfo)
 	if err != nil {
-		err := s.uow.Rollback(ctx)
-		if err != nil {
-			return nil, err
+		// 确保事务回滚
+		if rollbackErr := s.uow.Rollback(ctx); rollbackErr != nil {
+			fmt.Printf("事务回滚失败: %v\n", rollbackErr)
 		}
-		return nil, fmt.Errorf("创建会话失败: %w", err)
+		// 会话创建失败通常是验证错误
+		return nil, shareddomain.NewValidationError(fmt.Sprintf("会话创建失败: %v", err))
 	}
 
 	// 保存会话
 	if err := s.sessionRepo.Save(ctx, session); err != nil {
-		err := s.uow.Rollback(ctx)
-		if err != nil {
-			return nil, err
+		// 确保事务回滚
+		if rollbackErr := s.uow.Rollback(ctx); rollbackErr != nil {
+			fmt.Printf("事务回滚失败: %v\n", rollbackErr)
 		}
-		return nil, fmt.Errorf("保存会话失败: %w", err)
+		// 会话保存失败是基础设施问题
+		return nil, shareddomain.NewInfrastructureError("会话存储服务暂时不可用")
 	}
 
 	// 发布登录事件
@@ -144,7 +163,11 @@ func (s *AuthService) Login(ctx context.Context, request *LoginRequest) (*LoginR
 
 	// 提交工作单元
 	if err := s.uow.Commit(ctx); err != nil {
-		return nil, fmt.Errorf("提交工作单元失败: %w", err)
+		// 提交失败时尝试回滚
+		if rollbackErr := s.uow.Rollback(ctx); rollbackErr != nil {
+			fmt.Printf("提交失败后回滚也失败: %v\n", rollbackErr)
+		}
+		return nil, shareddomain.NewInfrastructureError("登录操作提交失败，请重试")
 	}
 
 	return &LoginResponse{
@@ -154,7 +177,7 @@ func (s *AuthService) Login(ctx context.Context, request *LoginRequest) (*LoginR
 			Username: username,
 			Email:    email,
 			Roles:    roles,
-			IsActive: true,
+			IsActive: authenticatedUser.IsActive,
 		},
 		ExpiresAt: expiresAt,
 	}, nil
@@ -437,6 +460,24 @@ func (s *AuthService) CleanupExpiredBlacklistEntries(ctx context.Context) error 
 }
 
 // 私有方法
+
+// handleAuthenticationError 处理认证错误，确保返回适当的错误类型
+func (s *AuthService) handleAuthenticationError(err error) error {
+	// 如果已经是适当的领域错误，直接返回
+	if shareddomain.IsUnauthorizedError(err) ||
+		shareddomain.IsValidationError(err) {
+		return err
+	}
+
+	// 检查是否是基础设施错误（通过类型断言）
+	var infrastructureErrorType *shareddomain.InfrastructureErrorType
+	if errors.As(err, &infrastructureErrorType) {
+		return err
+	}
+
+	// 对于其他类型的错误，返回通用的认证失败错误
+	return shareddomain.NewUnauthorizedError("认证失败")
+}
 
 // generateSessionID 生成会话ID
 func (s *AuthService) generateSessionID() (string, error) {

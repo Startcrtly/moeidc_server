@@ -2,6 +2,7 @@ package infrastructure
 
 import (
 	"context"
+	"moeserver/shared/infrastructure/logging"
 	"time"
 )
 
@@ -36,3 +37,6 @@ type Cache interface {
 	Keys(ctx context.Context, pattern string) ([]string, error)
 	Clear(ctx context.Context) error
 }
+
+// Field 日志字段类型
+type Field = logging.Field

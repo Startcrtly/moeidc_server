@@ -1,8 +1,19 @@
 package infrastructure
 
 import (
-	"moeserver/internal/infrastructure/container"
+	"fmt"
+
+	"moeserver/contexts/auth/application"
+	"moeserver/contexts/auth/domain"
+	userApp "moeserver/contexts/user/application"
+	userDomain "moeserver/contexts/user/domain"
+	"moeserver/shared/infrastructure"
 	aclInfra "moeserver/shared/infrastructure/acl"
+	"moeserver/shared/infrastructure/container"
+	"moeserver/shared/infrastructure/events"
+	"moeserver/shared/infrastructure/persistence"
+
+	"gorm.io/gorm"
 )
 
 // AuthServiceProvider Auth上下文服务提供者
@@ -21,8 +32,75 @@ func NewAuthServiceProvider(cont container.Container, logger aclInfra.Logger) *A
 
 // RegisterServices 注册服务
 func (provider *AuthServiceProvider) RegisterServices() error {
-	// TODO: 实现具体的服务注册逻辑
-	// 这里需要根据实际的Container接口实现来完成服务注册
+	// 注册会话仓储
+	err := provider.container.RegisterSingleton("auth.session_repository", func() interface{} {
+		db := provider.container.Get("database").(*gorm.DB)
+		return NewSessionRepository(db)
+	})
+	if err != nil {
+		return fmt.Errorf("failed to register session repository: %w", err)
+	}
+
+	// 注册令牌黑名单仓储
+	err = provider.container.RegisterSingleton("auth.token_blacklist_repository", func() interface{} {
+		db := provider.container.Get("database").(*gorm.DB)
+		return NewTokenBlacklistRepository(db)
+	})
+	if err != nil {
+		return fmt.Errorf("failed to register token blacklist repository: %w", err)
+	}
+
+	// 注册JWT服务
+	err = provider.container.RegisterSingleton("auth.jwt_service", func() interface{} {
+		return NewJWTService("your-secret-key") // TODO: 从配置中获取密钥
+	})
+	if err != nil {
+		return fmt.Errorf("failed to register JWT service: %w", err)
+	}
+
+	// 注册RBAC权限服务（防腐层）
+	err = provider.container.RegisterSingleton("auth.rbac_permission_service", func() interface{} {
+		return NewRBACPermissionACL() // TODO: 实现RBAC防腐层
+	})
+	if err != nil {
+		return fmt.Errorf("failed to register RBAC permission service: %w", err)
+	}
+
+	// 注册用户认证服务
+	err = provider.container.RegisterSingleton("auth.user_authentication_service", func() interface{} {
+		userRepo := provider.container.Get("user.user_repository").(userDomain.UserRepository)
+		passwordHasher := provider.container.Get("user.password_hasher").(userApp.PasswordHasher)
+		return application.NewUserAuthenticationService(userRepo, passwordHasher)
+	})
+	if err != nil {
+		return fmt.Errorf("failed to register user authentication service: %w", err)
+	}
+
+	// 注册认证服务
+	err = provider.container.RegisterSingleton("auth.auth_service", func() interface{} {
+		sessionRepo := provider.container.Get("auth.session_repository").(domain.SessionRepository)
+		tokenBlacklistRepo := provider.container.Get("auth.token_blacklist_repository").(domain.TokenBlacklistRepository)
+		jwtService := provider.container.Get("auth.jwt_service").(application.JWTService)
+		uow := provider.container.Get("shared.unit_of_work").(persistence.UnitOfWork)
+		eventBus := provider.container.Get("event_bus").(events.EventBus)
+		cache := provider.container.Get("cache").(infrastructure.Cache)
+		rbacACL := provider.container.Get("auth.rbac_permission_service").(application.RBACPermissionService)
+		userAuthService := provider.container.Get("auth.user_authentication_service").(application.UserAuthenticationService)
+
+		return application.NewAuthService(
+			sessionRepo,
+			tokenBlacklistRepo,
+			jwtService,
+			uow,
+			eventBus,
+			cache,
+			rbacACL,
+			userAuthService,
+		)
+	})
+	if err != nil {
+		return fmt.Errorf("failed to register auth service: %w", err)
+	}
 
 	provider.logger.Info("Auth services registered successfully")
 	return nil

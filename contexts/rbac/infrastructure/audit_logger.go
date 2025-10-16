@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"moeserver/contexts/rbac/application"
-	"moeserver/internal/infrastructure/logging"
+	"moeserver/shared/infrastructure/logging"
 
 	"github.com/google/uuid"
 )

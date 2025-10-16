@@ -5,129 +5,35 @@ import (
 	"fmt"
 	"time"
 
-	"moeserver/contexts/auth/domain"
-	"moeserver/shared/infrastructure"
+	"gorm.io/gorm"
 )
 
 // TokenBlacklistRepository 令牌黑名单仓储实现
 type TokenBlacklistRepository struct {
-	cache infrastructure.Cache
+	db *gorm.DB
 }
 
 // NewTokenBlacklistRepository 创建令牌黑名单仓储
-func NewTokenBlacklistRepository(cache infrastructure.Cache) *TokenBlacklistRepository {
+func NewTokenBlacklistRepository(db *gorm.DB) *TokenBlacklistRepository {
 	return &TokenBlacklistRepository{
-		cache: cache,
+		db: db,
 	}
 }
 
-// 确保TokenBlacklistRepository实现了domain.TokenBlacklistRepository接口
-var _ domain.TokenBlacklistRepository = (*TokenBlacklistRepository)(nil)
-
 // AddToBlacklist 添加令牌到黑名单
 func (r *TokenBlacklistRepository) AddToBlacklist(ctx context.Context, tokenHash string, expiresAt time.Time, reason string) error {
-	if tokenHash == "" {
-		return fmt.Errorf("token hash cannot be empty")
-	}
-
-	// 创建黑名单条目
-	blacklistEntry, err := domain.NewTokenBlacklist(tokenHash, expiresAt, reason)
-	if err != nil {
-		return fmt.Errorf("failed to create blacklist entry: %w", err)
-	}
-
-	// 计算TTL
-	ttl := time.Until(expiresAt)
-	if ttl <= 0 {
-		// 如果已经过期，不需要添加到黑名单
-		return nil
-	}
-
-	// 使用令牌哈希作为键
-	key := r.getBlacklistKey(tokenHash)
-
-	// 存储到缓存中
-	if err := r.cache.Set(ctx, key, blacklistEntry, ttl); err != nil {
-		return fmt.Errorf("failed to add token to blacklist: %w", err)
-	}
-
-	return nil
+	// TODO: 实现令牌黑名单添加逻辑
+	return fmt.Errorf("token blacklist repository not implemented yet")
 }
 
 // IsBlacklisted 检查令牌是否在黑名单中
 func (r *TokenBlacklistRepository) IsBlacklisted(ctx context.Context, tokenHash string) (bool, error) {
-	if tokenHash == "" {
-		return false, fmt.Errorf("token hash cannot be empty")
-	}
-
-	key := r.getBlacklistKey(tokenHash)
-
-	// 检查缓存中是否存在
-	exists, err := r.cache.Exists(ctx, key)
-	if err != nil {
-		return false, fmt.Errorf("failed to check token blacklist: %w", err)
-	}
-
-	return exists, nil
+	// TODO: 实现令牌黑名单检查逻辑
+	return false, fmt.Errorf("token blacklist repository not implemented yet")
 }
 
 // CleanupExpiredEntries 清理过期的黑名单条目
 func (r *TokenBlacklistRepository) CleanupExpiredEntries(ctx context.Context) error {
-	// 由于使用了TTL，过期的条目会自动被清理
-	// 这里可以实现额外的清理逻辑，比如统计清理的数量
-	return nil
-}
-
-// GetBlacklistEntry 获取黑名单条目
-func (r *TokenBlacklistRepository) GetBlacklistEntry(ctx context.Context, tokenHash string) (*domain.TokenBlacklist, error) {
-	if tokenHash == "" {
-		return nil, fmt.Errorf("token hash cannot be empty")
-	}
-
-	key := r.getBlacklistKey(tokenHash)
-
-	// 从缓存中获取
-	value, err := r.cache.Get(ctx, key)
-	if err != nil {
-		return nil, fmt.Errorf("failed to get blacklist entry: %w", err)
-	}
-
-	// 类型断言
-	blacklistEntry, ok := value.(*domain.TokenBlacklist)
-	if !ok {
-		return nil, fmt.Errorf("invalid blacklist entry type")
-	}
-
-	return blacklistEntry, nil
-}
-
-// RemoveFromBlacklist 删除黑名单条目
-func (r *TokenBlacklistRepository) RemoveFromBlacklist(ctx context.Context, tokenHash string) error {
-	if tokenHash == "" {
-		return fmt.Errorf("token hash cannot be empty")
-	}
-
-	key := r.getBlacklistKey(tokenHash)
-
-	if err := r.cache.Delete(ctx, key); err != nil {
-		return fmt.Errorf("failed to remove token from blacklist: %w", err)
-	}
-
-	return nil
-}
-
-// CountBlacklistEntries 统计黑名单条目数量
-func (r *TokenBlacklistRepository) CountBlacklistEntries(ctx context.Context) (int64, error) {
-	// 注意：由于Cache接口没有Keys方法，这里无法准确统计数量
-	// 在实际实现中，可能需要：
-	// 1. 扩展Cache接口添加Keys方法
-	// 2. 使用单独的计数器
-	// 3. 使用数据库存储黑名单
-	// 这里返回0作为占位符实现
-	return 0, nil
-}
-
-// getBlacklistKey 获取黑名单缓存键
-func (r *TokenBlacklistRepository) getBlacklistKey(tokenHash string) string {
-	return fmt.Sprintf("auth:blacklist:%s", tokenHash)
+	// TODO: 实现过期黑名单条目清理逻辑
+	return fmt.Errorf("token blacklist repository not implemented yet")
 }

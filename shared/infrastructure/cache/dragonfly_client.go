@@ -64,21 +64,16 @@ func (c DragonflyConfig) Address() string {
 // ToRedisOptions 转换为Redis客户端选项
 func (c DragonflyConfig) ToRedisOptions() *redis.Options {
 	opts := &redis.Options{
-		Addr:               c.Address(),
-		Password:           c.Password,
-		DB:                 c.Database,
-		PoolSize:           c.PoolSize,
-		MinIdleConns:       c.MinIdleConns,
-		MaxConnAge:         c.MaxConnAge,
-		PoolTimeout:        c.PoolTimeout,
-		IdleTimeout:        c.IdleTimeout,
-		IdleCheckFrequency: c.IdleCheckFreq,
-		ReadTimeout:        c.ReadTimeout,
-		WriteTimeout:       c.WriteTimeout,
-		DialTimeout:        c.DialTimeout,
-		MaxRetries:         c.MaxRetries,
-		MinRetryBackoff:    c.MinRetryBackoff,
-		MaxRetryBackoff:    c.MaxRetryBackoff,
+		Addr:         c.Address(),
+		Password:     c.Password,
+		DB:           c.Database,
+		PoolSize:     c.PoolSize,
+		MinIdleConns: c.MinIdleConns,
+		PoolTimeout:  c.PoolTimeout,
+		ReadTimeout:  c.ReadTimeout,
+		WriteTimeout: c.WriteTimeout,
+		DialTimeout:  c.DialTimeout,
+		MaxRetries:   c.MaxRetries,
 	}
 
 	// TLS配置
@@ -155,13 +150,13 @@ func (c *DragonflyClient) GetStats() map[string]interface{} {
 
 	stats := c.client.PoolStats()
 	return map[string]interface{}{
-		"connected":    true,
-		"hits":         stats.Hits,
-		"misses":       stats.Misses,
-		"timeouts":     stats.Timeouts,
-		"total_conns":  stats.TotalConns,
-		"idle_conns":   stats.IdleConns,
-		"stale_conns":  stats.StaleConns,
+		"connected":   true,
+		"hits":        stats.Hits,
+		"misses":      stats.Misses,
+		"timeouts":    stats.Timeouts,
+		"total_conns": stats.TotalConns,
+		"idle_conns":  stats.IdleConns,
+		"stale_conns": stats.StaleConns,
 	}
 }
 
