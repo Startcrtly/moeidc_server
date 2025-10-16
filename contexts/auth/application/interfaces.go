@@ -3,6 +3,8 @@ package application
 import (
 	"context"
 	"time"
+
+	rbacApp "moeserver/contexts/rbac/application"
 )
 
 // RBACPermissionService RBAC权限服务接口（Auth上下文专用）
@@ -24,24 +26,11 @@ type RBACPermissionService interface {
 	GetCacheStats(ctx context.Context) (*PermissionCacheStats, error)
 }
 
-// UserPermissionsForAuth 用户权限信息（Auth上下文专用）
-type UserPermissionsForAuth struct {
-	UserID      string    `json:"user_id"`
-	Roles       []string  `json:"roles"`
-	Permissions []string  `json:"permissions"`
-	LastUpdated time.Time `json:"last_updated"`
-	CacheHit    bool      `json:"cache_hit"`
-}
-
-// PermissionValidationResult 权限验证结果
-type PermissionValidationResult struct {
-	UserID        string    `json:"user_id"`
-	Permission    string    `json:"permission"`
-	HasPermission bool      `json:"has_permission"`
-	GrantedBy     []string  `json:"granted_by"` // 授予权限的角色列表
-	ValidatedAt   time.Time `json:"validated_at"`
-	CacheHit      bool      `json:"cache_hit"`
-}
+// 使用 RBAC 上下文中定义的类型
+type (
+	UserPermissionsForAuth     = rbacApp.UserPermissionsForAuth
+	PermissionValidationResult = rbacApp.PermissionValidationResult
+)
 
 // PermissionCacheStats 权限缓存统计信息
 type PermissionCacheStats struct {
