@@ -2,6 +2,8 @@ package interfaces
 
 import (
 	"moeserver/contexts/auth/application"
+	"moeserver/shared/infrastructure/logging"
+	"moeserver/shared/infrastructure/totp"
 
 	"github.com/gin-gonic/gin"
 )
@@ -18,13 +20,15 @@ type TOTPRoutes struct {
 // NewTOTPRoutes 创建TOTP路由
 func NewTOTPRoutes(
 	totpAuthService *application.TOTPAuthService,
+	totpService totp.TOTPService,
+	logger logging.Logger,
 	authMiddleware *AuthMiddleware,
 	permissionHelper *RBACPermissionHelper,
 ) *TOTPRoutes {
 	return &TOTPRoutes{
 		handler:           NewTOTPHandler(totpAuthService),
 		securityHandler:   NewTOTPSecurityHandler(totpAuthService, permissionHelper),
-		monitoringHandler: NewTOTPMonitoringHandler(totpAuthService, permissionHelper),
+		monitoringHandler: NewTOTPMonitoringHandler(totpService, logger),
 		authMiddleware:    authMiddleware,
 		permissionHelper:  permissionHelper,
 	}
@@ -136,13 +140,12 @@ func (r *TOTPRoutes) RegisterAdminRoutes(router *gin.RouterGroup) {
 		monitoring := admin.Group("/monitoring")
 		{
 			monitoring.GET("/stats", r.monitoringHandler.GetRuntimeStats)
-			monitoring.GET("/usage", r.monitoringHandler.GetTOTPUsageStats)
+			monitoring.GET("/usage", r.monitoringHandler.GetUsageStats)
 			monitoring.GET("/success-rate", r.monitoringHandler.GetSuccessRateMetrics)
-			monitoring.GET("/security-report", r.monitoringHandler.GenerateSecurityReport)
-			monitoring.GET("/metrics", r.monitoringHandler.GetPrometheusMetrics)
+			monitoring.GET("/security-report", r.monitoringHandler.GetSecurityReport)
+			monitoring.GET("/metrics", r.monitoringHandler.GetMetrics)
 			monitoring.POST("/reset-stats", r.monitoringHandler.ResetStats)
-			monitoring.GET("/user/:user_id", r.monitoringHandler.GetUserStats)
-			monitoring.GET("/health", r.monitoringHandler.GetSystemHealth)
+			monitoring.GET("/health", r.monitoringHandler.GetHealthStatus)
 		}
 	}
 }

@@ -143,7 +143,7 @@ func (provider *TOTPServiceProvider) RegisterServices() error {
 		totpCache := provider.container.Get("shared.totp_cache").(totp.TOTPCache)
 		cryptoService := provider.container.Get("shared.totp_crypto_service").(totp.CryptoService)
 
-		return totp.NewTOTPService(totpConfig, totpRepository, totpCache, cryptoService)
+		return totp.NewTOTPService(totpConfig, totpRepository, totpCache, cryptoService, provider.logger)
 	})
 	if err != nil {
 		return fmt.Errorf("failed to register TOTP service: %w", err)

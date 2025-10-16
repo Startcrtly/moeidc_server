@@ -8,15 +8,15 @@ import (
 
 	"moeserver/contexts/auth/application"
 	rbacApp "moeserver/contexts/rbac/application"
-	"moeserver/internal/infrastructure/persistence"
 	aclInfra "moeserver/shared/infrastructure/acl"
+	"moeserver/shared/infrastructure/cache"
 	"moeserver/shared/infrastructure/logging"
 )
 
 // RBACPermissionACL RBAC权限防腐层实现，使用DragonflyDB缓存
 type RBACPermissionACL struct {
 	rbacService rbacApp.RBACAuthService
-	cache       persistence.RBACCache
+	cache       cache.RBACCache
 	logger      aclInfra.Logger
 
 	// 缓存统计
@@ -30,7 +30,7 @@ type RBACPermissionACL struct {
 }
 
 // NewRBACPermissionACL 创建RBAC权限防腐层
-func NewRBACPermissionACL(rbacService rbacApp.RBACAuthService, cache persistence.RBACCache, logger aclInfra.Logger) *RBACPermissionACL {
+func NewRBACPermissionACL(rbacService rbacApp.RBACAuthService, cache cache.RBACCache, logger aclInfra.Logger) *RBACPermissionACL {
 	return &RBACPermissionACL{
 		rbacService: rbacService,
 		cache:       cache,

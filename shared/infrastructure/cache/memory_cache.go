@@ -154,7 +154,7 @@ func (c *MemoryCache) cleanupExpired() {
 }
 
 // Stats 获取缓存统计信息
-func (c *MemoryCache) Stats() CacheStats {
+func (c *MemoryCache) Stats() MemoryCacheStats {
 	c.mutex.RLock()
 	defer c.mutex.RUnlock()
 
@@ -167,7 +167,7 @@ func (c *MemoryCache) Stats() CacheStats {
 		}
 	}
 
-	return CacheStats{
+	return MemoryCacheStats{
 		Keys:        len(c.items),
 		ExpiredKeys: expired,
 		HitCount:    0, // 需要额外跟踪
@@ -175,8 +175,8 @@ func (c *MemoryCache) Stats() CacheStats {
 	}
 }
 
-// CacheStats 缓存统计信息
-type CacheStats struct {
+// MemoryCacheStats 内存缓存统计信息
+type MemoryCacheStats struct {
 	Keys        int `json:"keys"`
 	ExpiredKeys int `json:"expired_keys"`
 	HitCount    int `json:"hit_count"`

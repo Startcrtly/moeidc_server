@@ -3,19 +3,19 @@ package interfaces
 
 import (
 	"moeserver/contexts/rbac/application"
-	"moeserver/internal/domain"
 	"moeserver/shared/infrastructure"
+	"moeserver/shared/infrastructure/errors"
 
 	"github.com/gin-gonic/gin"
 )
 
-// RBACHandler RBAC权限管理HTTP处理器
+// RBACHandler RBAC权限管理HTTP处理层
 type RBACHandler struct {
 	*BaseHandler
 	rbacService application.RBACApplicationService
 }
 
-// NewRBACHandler 创建RBAC处理器
+// NewRBACHandler 创建RBAC处理层
 func NewRBACHandler(
 	logger infrastructure.Logger,
 	rbacService application.RBACApplicationService,
@@ -45,13 +45,13 @@ func NewRBACHandler(
 func (h *RBACHandler) CheckPermission(c *gin.Context) {
 	userID := c.Param("user_id")
 	if userID == "" {
-		h.HandleError(c, domain.NewValidationError("用户ID不能为空"))
+		h.HandleError(c, errors.NewValidationError("用户ID不能为空"))
 		return
 	}
 
 	permission := c.Query("permission")
 	if permission == "" {
-		h.HandleError(c, domain.NewValidationError("权限代码不能为空"))
+		h.HandleError(c, errors.NewValidationError("权限代码不能为空"))
 		return
 	}
 
@@ -62,7 +62,7 @@ func (h *RBACHandler) CheckPermission(c *gin.Context) {
 		return
 	}
 
-	h.Success(c, map[string]interface{}{
+	h.Success(c, map[string]any{
 		"user_id":        userID,
 		"permission":     permission,
 		"has_permission": hasPermission,
@@ -82,7 +82,7 @@ func (h *RBACHandler) CheckPermission(c *gin.Context) {
 func (h *RBACHandler) GetUserPermissions(c *gin.Context) {
 	userID := c.Param("user_id")
 	if userID == "" {
-		h.HandleError(c, domain.NewValidationError("用户ID不能为空"))
+		h.HandleError(c, errors.NewValidationError("用户ID不能为空"))
 		return
 	}
 
@@ -93,7 +93,7 @@ func (h *RBACHandler) GetUserPermissions(c *gin.Context) {
 		return
 	}
 
-	h.Success(c, map[string]interface{}{
+	h.Success(c, map[string]any{
 		"user_id":     userID,
 		"permissions": permissions,
 		"total":       len(permissions),
@@ -117,19 +117,19 @@ func (h *RBACHandler) GetUserPermissions(c *gin.Context) {
 func (h *RBACHandler) ValidateAPIAccess(c *gin.Context) {
 	userID := c.Param("user_id")
 	if userID == "" {
-		h.HandleError(c, domain.NewValidationError("用户ID不能为空"))
+		h.HandleError(c, errors.NewValidationError("用户ID不能为空"))
 		return
 	}
 
 	resource := c.Query("resource")
 	if resource == "" {
-		h.HandleError(c, domain.NewValidationError("资源类型不能为空"))
+		h.HandleError(c, errors.NewValidationError("资源类型不能为空"))
 		return
 	}
 
 	action := c.Query("action")
 	if action == "" {
-		h.HandleError(c, domain.NewValidationError("操作类型不能为空"))
+		h.HandleError(c, errors.NewValidationError("操作类型不能为空"))
 		return
 	}
 
@@ -137,12 +137,12 @@ func (h *RBACHandler) ValidateAPIAccess(c *gin.Context) {
 	err := h.rbacService.ValidateAPIAccess(c.Request.Context(), userID, resource, action)
 	hasAccess := err == nil
 
-	if err != nil && !domain.IsForbiddenError(err) {
+	if err != nil && !errors.IsForbiddenError(err) {
 		h.HandleError(c, err)
 		return
 	}
 
-	h.Success(c, map[string]interface{}{
+	h.Success(c, map[string]any{
 		"user_id":    userID,
 		"resource":   resource,
 		"action":     action,
@@ -199,7 +199,7 @@ func (h *RBACHandler) CreateRole(c *gin.Context) {
 func (h *RBACHandler) GetRole(c *gin.Context) {
 	roleID := c.Param("id")
 	if roleID == "" {
-		h.HandleError(c, domain.NewValidationError("角色ID不能为空"))
+		h.HandleError(c, errors.NewValidationError("角色ID不能为空"))
 		return
 	}
 
@@ -229,13 +229,13 @@ func (h *RBACHandler) GetRole(c *gin.Context) {
 func (h *RBACHandler) UpdateRole(c *gin.Context) {
 	roleID := c.Param("id")
 	if roleID == "" {
-		h.HandleError(c, domain.NewValidationError("角色ID不能为空"))
+		h.HandleError(c, errors.NewValidationError("角色ID不能为空"))
 		return
 	}
 
 	var request application.UpdateRoleRequest
 
-	// 绑定并验证请求参数
+	// 绑定并验证请求参�?
 	if err := h.BindAndValidateJSON(c, &request); err != nil {
 		h.HandleError(c, err)
 		return
@@ -268,7 +268,7 @@ func (h *RBACHandler) UpdateRole(c *gin.Context) {
 func (h *RBACHandler) DeleteRole(c *gin.Context) {
 	roleID := c.Param("id")
 	if roleID == "" {
-		h.HandleError(c, domain.NewValidationError("角色ID不能为空"))
+		h.HandleError(c, errors.NewValidationError("角色ID不能为空"))
 		return
 	}
 
@@ -283,7 +283,7 @@ func (h *RBACHandler) DeleteRole(c *gin.Context) {
 
 // ListRoles 获取角色列表
 // @Summary 获取角色列表
-// @Description 获取角色列表，支持筛选
+// @Description 获取角色列表，支持筛选激活角色
 // @Tags RBAC
 // @Produce json
 // @Param active_only query bool false "只显示激活的角色" default(false)
@@ -359,7 +359,7 @@ func (h *RBACHandler) CreatePermission(c *gin.Context) {
 func (h *RBACHandler) GetPermission(c *gin.Context) {
 	permissionID := c.Param("id")
 	if permissionID == "" {
-		h.HandleError(c, domain.NewValidationError("权限ID不能为空"))
+		h.HandleError(c, errors.NewValidationError("权限ID不能为空"))
 		return
 	}
 
@@ -389,13 +389,13 @@ func (h *RBACHandler) GetPermission(c *gin.Context) {
 func (h *RBACHandler) UpdatePermission(c *gin.Context) {
 	permissionID := c.Param("id")
 	if permissionID == "" {
-		h.HandleError(c, domain.NewValidationError("权限ID不能为空"))
+		h.HandleError(c, errors.NewValidationError("权限ID不能为空"))
 		return
 	}
 
 	var request application.UpdatePermissionRequest
 
-	// 绑定并验证请求参数
+	// 绑定并验证请求参�?
 	if err := h.BindAndValidateJSON(c, &request); err != nil {
 		h.HandleError(c, err)
 		return
@@ -428,7 +428,7 @@ func (h *RBACHandler) UpdatePermission(c *gin.Context) {
 func (h *RBACHandler) DeletePermission(c *gin.Context) {
 	permissionID := c.Param("id")
 	if permissionID == "" {
-		h.HandleError(c, domain.NewValidationError("权限ID不能为空"))
+		h.HandleError(c, errors.NewValidationError("权限ID不能为空"))
 		return
 	}
 
@@ -455,7 +455,7 @@ func (h *RBACHandler) DeletePermission(c *gin.Context) {
 func (h *RBACHandler) ListPermissions(c *gin.Context) {
 	var request application.ListPermissionsRequest
 
-	// 绑定并验证查询参数
+	// 绑定并验证查询参�?
 	if err := h.BindAndValidateQuery(c, &request); err != nil {
 		h.HandleError(c, err)
 		return
@@ -490,7 +490,7 @@ func (h *RBACHandler) ListPermissions(c *gin.Context) {
 func (h *RBACHandler) AssignRole(c *gin.Context) {
 	var request application.AssignRoleRequest
 
-	// 绑定并验证请求参数
+	// 绑定并验证请求参�?
 	if err := h.BindAndValidateJSON(c, &request); err != nil {
 		h.HandleError(c, err)
 		return
@@ -520,7 +520,7 @@ func (h *RBACHandler) AssignRole(c *gin.Context) {
 func (h *RBACHandler) RemoveRole(c *gin.Context) {
 	var request application.RemoveRoleRequest
 
-	// 绑定并验证请求参数
+	// 绑定并验证请求参�?
 	if err := h.BindAndValidateJSON(c, &request); err != nil {
 		h.HandleError(c, err)
 		return
@@ -549,7 +549,7 @@ func (h *RBACHandler) RemoveRole(c *gin.Context) {
 func (h *RBACHandler) GetUserRoles(c *gin.Context) {
 	userID := c.Param("user_id")
 	if userID == "" {
-		h.HandleError(c, domain.NewValidationError("用户ID不能为空"))
+		h.HandleError(c, errors.NewValidationError("用户ID不能为空"))
 		return
 	}
 
@@ -577,7 +577,7 @@ func (h *RBACHandler) GetUserRoles(c *gin.Context) {
 func (h *RBACHandler) GetRoleUsers(c *gin.Context) {
 	roleID := c.Param("role_id")
 	if roleID == "" {
-		h.HandleError(c, domain.NewValidationError("角色ID不能为空"))
+		h.HandleError(c, errors.NewValidationError("角色ID不能为空"))
 		return
 	}
 
@@ -597,7 +597,7 @@ func (h *RBACHandler) GetRoleUsers(c *gin.Context) {
 
 // InvalidateUserPermissionCache 使用户权限缓存失效
 // @Summary 使用户权限缓存失效
-// @Description 清除指定用户的权限缓存
+// @Description 清除指定用户的权限缓存，使下次请求时重新加载
 // @Tags RBAC
 // @Produce json
 // @Param user_id path string true "用户ID"
@@ -608,7 +608,7 @@ func (h *RBACHandler) GetRoleUsers(c *gin.Context) {
 func (h *RBACHandler) InvalidateUserPermissionCache(c *gin.Context) {
 	userID := c.Param("user_id")
 	if userID == "" {
-		h.HandleError(c, domain.NewValidationError("用户ID不能为空"))
+		h.HandleError(c, errors.NewValidationError("用户ID不能为空"))
 		return
 	}
 
@@ -623,7 +623,7 @@ func (h *RBACHandler) InvalidateUserPermissionCache(c *gin.Context) {
 
 // InvalidateRolePermissionCache 使角色权限缓存失效
 // @Summary 使角色权限缓存失效
-// @Description 清除指定角色的权限缓存
+// @Description 清除指定角色的权限缓存，使下次请求时重新加载
 // @Tags RBAC
 // @Produce json
 // @Param role_id path string true "角色ID"
@@ -634,7 +634,7 @@ func (h *RBACHandler) InvalidateUserPermissionCache(c *gin.Context) {
 func (h *RBACHandler) InvalidateRolePermissionCache(c *gin.Context) {
 	roleID := c.Param("role_id")
 	if roleID == "" {
-		h.HandleError(c, domain.NewValidationError("角色ID不能为空"))
+		h.HandleError(c, errors.NewValidationError("角色ID不能为空"))
 		return
 	}
 
@@ -667,7 +667,7 @@ func (h *RBACHandler) WarmupPermissionCache(c *gin.Context) {
 
 // GetCacheStats 获取缓存统计信息
 // @Summary 获取缓存统计信息
-// @Description 获取权限缓存的统计信息
+// @Description 获取权限缓存的统计信息，包括用户数、角色数、权限数等
 // @Tags RBAC
 // @Produce json
 // @Success 200 {object} APIResponse{data=application.CacheStatsResponse} "获取缓存统计成功"

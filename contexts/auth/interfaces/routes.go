@@ -2,6 +2,8 @@ package interfaces
 
 import (
 	"moeserver/contexts/auth/application"
+	"moeserver/shared/infrastructure/logging"
+	"moeserver/shared/infrastructure/totp"
 
 	"github.com/gin-gonic/gin"
 )
@@ -18,6 +20,8 @@ func NewAuthRoutes(
 	authService *application.AuthService,
 	sessionService *application.SessionService,
 	totpAuthService *application.TOTPAuthService,
+	totpService totp.TOTPService,
+	logger logging.Logger,
 	permissionHelper *RBACPermissionHelper,
 ) *AuthRoutes {
 	authMiddleware := NewAuthMiddleware(authService)
@@ -29,7 +33,7 @@ func NewAuthRoutes(
 
 	return &AuthRoutes{
 		handler:        NewAuthHandler(authService, sessionService),
-		totpRoutes:     NewTOTPRoutes(totpAuthService, authMiddleware, permissionHelper),
+		totpRoutes:     NewTOTPRoutes(totpAuthService, totpService, logger, authMiddleware, permissionHelper),
 		authMiddleware: authMiddleware,
 	}
 }
@@ -39,8 +43,10 @@ func NewAuthRoutesWithDefaults(
 	authService *application.AuthService,
 	sessionService *application.SessionService,
 	totpAuthService *application.TOTPAuthService,
+	totpService totp.TOTPService,
+	logger logging.Logger,
 ) *AuthRoutes {
-	return NewAuthRoutes(authService, sessionService, totpAuthService, nil)
+	return NewAuthRoutes(authService, sessionService, totpAuthService, totpService, logger, nil)
 }
 
 // RegisterRoutes 注册路由
