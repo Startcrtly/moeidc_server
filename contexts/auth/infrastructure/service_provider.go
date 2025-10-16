@@ -47,7 +47,8 @@ func (provider *AuthServiceProvider) RegisterServices() error {
 	// 注册令牌黑名单仓储
 	err = provider.container.RegisterSingleton("auth.token_blacklist_repository", func() interface{} {
 		db := provider.container.Get("database").(*gorm.DB)
-		return NewTokenBlacklistRepository(db)
+		logger := provider.container.Get("shared.logger").(aclInfra.Logger)
+		return NewTokenBlacklistRepository(db, logger)
 	})
 	if err != nil {
 		return fmt.Errorf("failed to register token blacklist repository: %w", err)
@@ -56,13 +57,14 @@ func (provider *AuthServiceProvider) RegisterServices() error {
 	// 注册JWT服务
 	err = provider.container.RegisterSingleton("auth.jwt_service", func() interface{} {
 		configManager := provider.container.Get("shared.config").(*config.Manager)
+		logger := provider.container.Get("shared.logger").(aclInfra.Logger)
 
 		// 从配置中获取JWT参数
 		secretKey := configManager.GetString("security.jwtsecret")
 		issuer := configManager.GetString("security.jwtissuer")
 		tokenDuration := configManager.GetDuration("security.jwtexpiration")
 
-		return NewJWTService(secretKey, issuer, tokenDuration)
+		return NewJWTService(secretKey, issuer, tokenDuration, logger)
 	})
 	if err != nil {
 		return fmt.Errorf("failed to register JWT service: %w", err)
@@ -89,7 +91,8 @@ func (provider *AuthServiceProvider) RegisterServices() error {
 	err = provider.container.RegisterSingleton("auth.user_authentication_service", func() interface{} {
 		userRepo := provider.container.Get("user.user_repository").(userDomain.UserRepository)
 		passwordHasher := provider.container.Get("user.password_hasher").(userApp.PasswordHasher)
-		return application.NewUserAuthenticationService(userRepo, passwordHasher)
+		logger := provider.container.Get("shared.logger").(aclInfra.Logger)
+		return application.NewUserAuthenticationService(userRepo, passwordHasher, logger)
 	})
 	if err != nil {
 		return fmt.Errorf("failed to register user authentication service: %w", err)

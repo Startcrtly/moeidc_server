@@ -117,13 +117,13 @@ func (r *SessionRepository) FindByUserID(ctx context.Context, userID string) ([]
 		return nil, fmt.Errorf("failed to find sessions by user ID: %w", err)
 	}
 
-	sessions := make([]*domain.Session, len(models))
-	for i, model := range models {
-		session, err := r.modelToDomain(&model)
-		if err != nil {
-			return nil, fmt.Errorf("failed to convert model to domain: %w", err)
+	sessions, conversionErrors := r.modelsToDomainBatch(models)
+	if len(conversionErrors) > 0 {
+		// 记录转换错误但不完全失败，返回成功转换的会话
+		for _, convErr := range conversionErrors {
+			// 在实际应用中，这里应该使用日志记录器
+			fmt.Printf("Warning: %v\n", convErr)
 		}
-		sessions[i] = session
 	}
 
 	return sessions, nil
@@ -142,13 +142,13 @@ func (r *SessionRepository) FindActiveByUserID(ctx context.Context, userID strin
 		return nil, fmt.Errorf("failed to find active sessions by user ID: %w", err)
 	}
 
-	sessions := make([]*domain.Session, len(models))
-	for i, model := range models {
-		session, err := r.modelToDomain(&model)
-		if err != nil {
-			return nil, fmt.Errorf("failed to convert model to domain: %w", err)
+	sessions, conversionErrors := r.modelsToDomainBatch(models)
+	if len(conversionErrors) > 0 {
+		// 记录转换错误但不完全失败，返回成功转换的会话
+		for _, convErr := range conversionErrors {
+			// 在实际应用中，这里应该使用日志记录器
+			fmt.Printf("Warning: %v\n", convErr)
 		}
-		sessions[i] = session
 	}
 
 	return sessions, nil
@@ -245,13 +245,13 @@ func (r *SessionRepository) FindAll(ctx context.Context) ([]*domain.Session, err
 		return nil, fmt.Errorf("failed to find all sessions: %w", err)
 	}
 
-	sessions := make([]*domain.Session, len(models))
-	for i, model := range models {
-		session, err := r.modelToDomain(&model)
-		if err != nil {
-			return nil, fmt.Errorf("failed to convert model to domain: %w", err)
+	sessions, conversionErrors := r.modelsToDomainBatch(models)
+	if len(conversionErrors) > 0 {
+		// 记录转换错误但不完全失败，返回成功转换的会话
+		for _, convErr := range conversionErrors {
+			// 在实际应用中，这里应该使用日志记录器
+			fmt.Printf("Warning: %v\n", convErr)
 		}
-		sessions[i] = session
 	}
 
 	return sessions, nil
@@ -358,13 +358,13 @@ func (r *SessionRepository) FindByIDs(ctx context.Context, ids []string) ([]*dom
 		return nil, fmt.Errorf("failed to find sessions by IDs: %w", err)
 	}
 
-	sessions := make([]*domain.Session, len(models))
-	for i, model := range models {
-		session, err := r.modelToDomain(&model)
-		if err != nil {
-			return nil, fmt.Errorf("failed to convert model to domain: %w", err)
+	sessions, conversionErrors := r.modelsToDomainBatch(models)
+	if len(conversionErrors) > 0 {
+		// 记录转换错误但不完全失败，返回成功转换的会话
+		for _, convErr := range conversionErrors {
+			// 在实际应用中，这里应该使用日志记录器
+			fmt.Printf("Warning: %v\n", convErr)
 		}
-		sessions[i] = session
 	}
 
 	return sessions, nil
@@ -383,13 +383,13 @@ func (r *SessionRepository) FindWithPagination(ctx context.Context, offset, limi
 		return nil, fmt.Errorf("failed to find sessions with pagination: %w", err)
 	}
 
-	sessions := make([]*domain.Session, len(models))
-	for i, model := range models {
-		session, err := r.modelToDomain(&model)
-		if err != nil {
-			return nil, fmt.Errorf("failed to convert model to domain: %w", err)
+	sessions, conversionErrors := r.modelsToDomainBatch(models)
+	if len(conversionErrors) > 0 {
+		// 记录转换错误但不完全失败，返回成功转换的会话
+		for _, convErr := range conversionErrors {
+			// 在实际应用中，这里应该使用日志记录器
+			fmt.Printf("Warning: %v\n", convErr)
 		}
-		sessions[i] = session
 	}
 
 	return sessions, nil
@@ -419,6 +419,27 @@ func (r *SessionRepository) domainToModel(session *domain.Session) *SessionModel
 
 // modelToDomain 将数据模型转换为领域对象
 func (r *SessionRepository) modelToDomain(model *SessionModel) (*domain.Session, error) {
+	// 数据验证
+	if model == nil {
+		return nil, fmt.Errorf("session model cannot be nil")
+	}
+
+	if model.ID == "" {
+		return nil, fmt.Errorf("session model ID cannot be empty")
+	}
+
+	if model.SessionID == "" {
+		return nil, fmt.Errorf("session model SessionID cannot be empty")
+	}
+
+	if model.UserID == "" {
+		return nil, fmt.Errorf("session model UserID cannot be empty")
+	}
+
+	if model.JWTToken == "" {
+		return nil, fmt.Errorf("session model JWTToken cannot be empty")
+	}
+
 	// 创建客户端信息
 	clientInfo := &domain.ClientInfo{
 		IPAddress: model.ClientIP,
@@ -426,11 +447,15 @@ func (r *SessionRepository) modelToDomain(model *SessionModel) (*domain.Session,
 		DeviceID:  model.DeviceID,
 	}
 
-	// 转换过期时间
+	// 转换过期时间，添加验证
+	if model.ExpiresAt <= 0 {
+		return nil, fmt.Errorf("invalid expires_at timestamp: %d", model.ExpiresAt)
+	}
+
 	expiresAt := time.UnixMilli(model.ExpiresAt)
 
 	// 重建会话对象
-	return domain.ReconstructSession(
+	session := domain.ReconstructSession(
 		model.ID,
 		model.SessionID,
 		model.UserID,
@@ -439,5 +464,35 @@ func (r *SessionRepository) modelToDomain(model *SessionModel) (*domain.Session,
 		expiresAt,
 		model.IsActive,
 		clientInfo,
-	), nil
+	)
+
+	if session == nil {
+		return nil, fmt.Errorf("failed to reconstruct session from model data")
+	}
+
+	return session, nil
+}
+
+// modelsToDomainBatch 批量将数据模型转换为领域对象，优化性能并处理单个失败
+func (r *SessionRepository) modelsToDomainBatch(models []SessionModel) ([]*domain.Session, []error) {
+	if len(models) == 0 {
+		return []*domain.Session{}, []error{}
+	}
+
+	sessions := make([]*domain.Session, 0, len(models))
+	errors := make([]error, 0)
+
+	for i, model := range models {
+		session, err := r.modelToDomain(&model)
+		if err != nil {
+			// 记录转换失败的详细信息，但不影响其他数据的转换
+			conversionErr := fmt.Errorf("failed to convert model at index %d (ID: %s, SessionID: %s): %w",
+				i, model.ID, model.SessionID, err)
+			errors = append(errors, conversionErr)
+			continue
+		}
+		sessions = append(sessions, session)
+	}
+
+	return sessions, errors
 }

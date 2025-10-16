@@ -7,6 +7,7 @@ import (
 	userApp "moeserver/contexts/user/application"
 	userDomain "moeserver/contexts/user/domain"
 	sharedDomain "moeserver/shared/domain"
+	sharedLogging "moeserver/shared/infrastructure/logging"
 )
 
 // 安全配置常量
@@ -38,18 +39,21 @@ type SecurityLogger interface {
 type UserAuthenticationServiceImpl struct {
 	userRepository userDomain.UserRepository
 	passwordHasher userApp.PasswordHasher
-	securityLogger SecurityLogger // 可选的安全日志服务
+	securityLogger SecurityLogger       // 可选的安全日志服务
+	logger         sharedLogging.Logger // 日志记录器
 }
 
 // NewUserAuthenticationService 创建用户认证服务
 func NewUserAuthenticationService(
 	userRepository userDomain.UserRepository,
 	passwordHasher userApp.PasswordHasher,
+	logger sharedLogging.Logger,
 ) UserAuthenticationService {
 	return &UserAuthenticationServiceImpl{
 		userRepository: userRepository,
 		passwordHasher: passwordHasher,
 		securityLogger: nil, // 可以通过依赖注入设置
+		logger:         logger,
 	}
 }
 
@@ -58,11 +62,13 @@ func NewUserAuthenticationServiceWithSecurity(
 	userRepository userDomain.UserRepository,
 	passwordHasher userApp.PasswordHasher,
 	securityLogger SecurityLogger,
+	logger sharedLogging.Logger,
 ) UserAuthenticationService {
 	return &UserAuthenticationServiceImpl{
 		userRepository: userRepository,
 		passwordHasher: passwordHasher,
 		securityLogger: securityLogger,
+		logger:         logger,
 	}
 }
 
@@ -91,18 +97,53 @@ func (s *UserAuthenticationServiceImpl) ValidateCredentials(ctx context.Context,
 
 	// 验证密码
 	if err := s.passwordHasher.Verify(password, user.PasswordHash().HashedValue()); err != nil {
+		// 提取客户端信息用于日志记录
+		clientIP, userAgent := extractClientInfo(ctx)
+
+		// 记录认证失败日志
+		s.logger.Warn("User authentication failed - invalid password",
+			sharedLogging.NewField("username", maskSensitiveInfo(username)),
+			sharedLogging.NewField("user_id", user.ID()),
+			sharedLogging.NewField("client_ip", clientIP),
+			sharedLogging.NewField("user_agent", userAgent),
+			sharedLogging.NewField("failure_reason", "invalid_password"),
+			sharedLogging.NewField("timestamp", time.Now().UTC()),
+		)
+
 		// 记录失败的登录尝试
 		if recordErr := s.recordFailedLoginAttempt(ctx, user.ID()); recordErr != nil {
-			// 记录错误但不影响主流程
-			// TODO: 添加日志记录
+			// 记录安全日志记录错误
+			s.logger.Error("Failed to record failed login attempt",
+				sharedLogging.NewField("user_id", user.ID()),
+				sharedLogging.NewField("error", recordErr.Error()),
+				sharedLogging.NewField("timestamp", time.Now().UTC()),
+			)
 		}
 		return nil, sharedDomain.NewUnauthorizedError("Invalid credentials")
 	}
 
+	// 提取客户端信息用于审计日志
+	clientIP, userAgent := extractClientInfo(ctx)
+
+	// 记录成功登录的审计日志
+	s.logger.Info("User authentication successful",
+		sharedLogging.NewField("user_id", user.ID()),
+		sharedLogging.NewField("username", user.Username().Value()),
+		sharedLogging.NewField("email", maskEmail(user.Email().Value())),
+		sharedLogging.NewField("client_ip", clientIP),
+		sharedLogging.NewField("user_agent", userAgent),
+		sharedLogging.NewField("login_time", time.Now().UTC()),
+		sharedLogging.NewField("is_active", user.IsActive()),
+	)
+
 	// 记录成功的登录
 	if err := s.recordSuccessfulLogin(ctx, user.ID()); err != nil {
-		// 记录错误但不影响主流程
-		// TODO: 添加日志记录
+		// 记录安全日志记录错误
+		s.logger.Error("Failed to record successful login",
+			sharedLogging.NewField("user_id", user.ID()),
+			sharedLogging.NewField("error", err.Error()),
+			sharedLogging.NewField("timestamp", time.Now().UTC()),
+		)
 	}
 
 	// 创建认证用户对象
@@ -175,13 +216,25 @@ func (s *UserAuthenticationServiceImpl) checkAccountLockStatus(user *userDomain.
 	since := time.Now().Add(-AccountLockDuration)
 	failedAttempts, err := s.securityLogger.GetFailedAttempts(context.Background(), user.ID(), since)
 	if err != nil {
-		// 如果无法获取失败尝试次数，记录错误但允许继续
-		// TODO: 添加日志记录
+		// 记录安全检查错误
+		s.logger.Error("Failed to check account lock status",
+			sharedLogging.NewField("user_id", user.ID()),
+			sharedLogging.NewField("error", err.Error()),
+			sharedLogging.NewField("check_type", "account_lock_status"),
+			sharedLogging.NewField("timestamp", time.Now().UTC()),
+		)
 		return nil
 	}
 
 	// 如果在锁定时间窗口内失败次数过多，账户被锁定
 	if failedAttempts >= MaxLoginAttempts {
+		s.logger.Warn("Account locked due to excessive failed attempts",
+			sharedLogging.NewField("user_id", user.ID()),
+			sharedLogging.NewField("failed_attempts", failedAttempts),
+			sharedLogging.NewField("max_attempts", MaxLoginAttempts),
+			sharedLogging.NewField("lock_duration_minutes", int(AccountLockDuration.Minutes())),
+			sharedLogging.NewField("timestamp", time.Now().UTC()),
+		)
 		return sharedDomain.NewUnauthorizedError("Invalid credentials")
 	}
 
@@ -198,8 +251,15 @@ func (s *UserAuthenticationServiceImpl) checkPasswordExpiration(user *userDomain
 		// 如果用户很长时间没有登录，可能需要重置密码
 		inactiveThreshold := 180 * 24 * time.Hour // 180天未登录
 		if time.Since(*user.LastLoginAt()) > inactiveThreshold {
-			// 可以要求用户重置密码，但这里我们只是记录
-			// TODO: 添加日志记录长期未登录用户
+			// 记录长期未登录用户的警告
+			s.logger.Warn("User has been inactive for extended period",
+				sharedLogging.NewField("user_id", user.ID()),
+				sharedLogging.NewField("last_login", user.LastLoginAt().UTC()),
+				sharedLogging.NewField("inactive_days", int(time.Since(*user.LastLoginAt()).Hours()/24)),
+				sharedLogging.NewField("inactive_threshold_days", int(inactiveThreshold.Hours()/24)),
+				sharedLogging.NewField("recommendation", "password_reset_required"),
+				sharedLogging.NewField("timestamp", time.Now().UTC()),
+			)
 		}
 	}
 
@@ -224,13 +284,26 @@ func (s *UserAuthenticationServiceImpl) checkLoginAttemptLimits(user *userDomain
 	since := time.Now().Add(-LoginAttemptWindow)
 	failedAttempts, err := s.securityLogger.GetFailedAttempts(context.Background(), user.ID(), since)
 	if err != nil {
-		// 如果无法获取失败尝试次数，记录错误但允许继续
-		// TODO: 添加日志记录
+		// 记录安全检查错误
+		s.logger.Error("Failed to check login attempt limits",
+			sharedLogging.NewField("user_id", user.ID()),
+			sharedLogging.NewField("error", err.Error()),
+			sharedLogging.NewField("check_type", "login_attempt_limits"),
+			sharedLogging.NewField("window_minutes", int(LoginAttemptWindow.Minutes())),
+			sharedLogging.NewField("timestamp", time.Now().UTC()),
+		)
 		return nil
 	}
 
 	// 如果失败次数超过限制，拒绝登录
 	if failedAttempts >= MaxLoginAttempts {
+		s.logger.Warn("Login attempt blocked due to rate limiting",
+			sharedLogging.NewField("user_id", user.ID()),
+			sharedLogging.NewField("failed_attempts", failedAttempts),
+			sharedLogging.NewField("max_attempts", MaxLoginAttempts),
+			sharedLogging.NewField("window_minutes", int(LoginAttemptWindow.Minutes())),
+			sharedLogging.NewField("timestamp", time.Now().UTC()),
+		)
 		return sharedDomain.NewUnauthorizedError("Invalid credentials")
 	}
 
@@ -264,4 +337,42 @@ func (s *UserAuthenticationServiceImpl) recordSuccessfulLogin(ctx context.Contex
 
 	// 清除失败登录尝试计数
 	return s.securityLogger.ClearFailedAttempts(ctx, userID)
+}
+
+// maskSensitiveInfo 脱敏敏感信息（使用专用脱敏器）
+func maskSensitiveInfo(info string) string {
+	masker := NewSensitiveDataMasker()
+	return masker.MaskUsername(info)
+}
+
+// maskEmail 脱敏邮箱地址
+func maskEmail(email string) string {
+	masker := NewSensitiveDataMasker()
+	return masker.MaskEmail(email)
+}
+
+// extractClientInfo 从上下文中提取客户端信息
+func extractClientInfo(ctx context.Context) (ip string, userAgent string) {
+	// 尝试从上下文中提取客户端信息
+	if clientIP := ctx.Value("client_ip"); clientIP != nil {
+		if ipStr, ok := clientIP.(string); ok {
+			ip = ipStr
+		}
+	}
+
+	if ua := ctx.Value("user_agent"); ua != nil {
+		if uaStr, ok := ua.(string); ok {
+			userAgent = uaStr
+		}
+	}
+
+	// 如果无法从上下文获取，使用默认值
+	if ip == "" {
+		ip = "unknown"
+	}
+	if userAgent == "" {
+		userAgent = "unknown"
+	}
+
+	return ip, userAgent
 }

@@ -9,6 +9,7 @@ import (
 
 	"moeserver/contexts/auth/domain"
 	shareddomain "moeserver/shared/domain"
+	sharedLogging "moeserver/shared/infrastructure/logging"
 
 	"gorm.io/gorm"
 )
@@ -29,13 +30,15 @@ func (TokenBlacklistModel) TableName() string {
 
 // TokenBlacklistRepository 令牌黑名单仓储实现
 type TokenBlacklistRepository struct {
-	db *gorm.DB
+	db     *gorm.DB
+	logger sharedLogging.Logger
 }
 
 // NewTokenBlacklistRepository 创建令牌黑名单仓储
-func NewTokenBlacklistRepository(db *gorm.DB) *TokenBlacklistRepository {
+func NewTokenBlacklistRepository(db *gorm.DB, logger sharedLogging.Logger) *TokenBlacklistRepository {
 	return &TokenBlacklistRepository{
-		db: db,
+		db:     db,
+		logger: logger,
 	}
 }
 
@@ -95,8 +98,22 @@ func (r *TokenBlacklistRepository) AddToBlacklist(ctx context.Context, tokenHash
 	if err := r.db.WithContext(ctx).Create(model).Error; err != nil {
 		// 检查是否是重复键错误
 		if isDuplicateKeyError(err) {
+			r.logger.Warn("Attempted to add duplicate token to blacklist",
+				sharedLogging.NewField("token_hash", tokenHash),
+				sharedLogging.NewField("expires_at", expiresAt.UTC()),
+				sharedLogging.NewField("reason", reason),
+				sharedLogging.NewField("timestamp", time.Now().UTC()),
+			)
 			return shareddomain.NewAlreadyExistsError("token already in blacklist")
 		}
+
+		r.logger.Error("Failed to add token to blacklist",
+			sharedLogging.NewField("token_hash", tokenHash),
+			sharedLogging.NewField("expires_at", expiresAt.UTC()),
+			sharedLogging.NewField("reason", reason),
+			sharedLogging.NewField("error", err.Error()),
+			sharedLogging.NewField("timestamp", time.Now().UTC()),
+		)
 		return shareddomain.NewInfrastructureError(fmt.Sprintf("failed to add token to blacklist: %v", err))
 	}
 
@@ -120,6 +137,11 @@ func (r *TokenBlacklistRepository) IsBlacklisted(ctx context.Context, tokenHash 
 		Count(&count).Error
 
 	if err != nil {
+		r.logger.Error("Failed to check token blacklist status",
+			sharedLogging.NewField("token_hash", tokenHash),
+			sharedLogging.NewField("error", err.Error()),
+			sharedLogging.NewField("timestamp", time.Now().UTC()),
+		)
 		return false, shareddomain.NewInfrastructureError(fmt.Sprintf("failed to check token blacklist: %v", err))
 	}
 
@@ -158,13 +180,19 @@ func (r *TokenBlacklistRepository) CleanupExpiredEntries(ctx context.Context) er
 		Delete(&TokenBlacklistModel{})
 
 	if result.Error != nil {
+		r.logger.Error("Failed to cleanup expired blacklist entries",
+			sharedLogging.NewField("error", result.Error.Error()),
+			sharedLogging.NewField("timestamp", time.Now().UTC()),
+		)
 		return shareddomain.NewInfrastructureError(fmt.Sprintf("failed to cleanup expired blacklist entries: %v", result.Error))
 	}
 
-	// 记录清理的条目数量（可选，用于监控）
+	// 记录清理的条目数量（用于监控）
 	if result.RowsAffected > 0 {
-		// 这里可以添加日志记录
-		fmt.Printf("Cleaned up %d expired blacklist entries\n", result.RowsAffected)
+		r.logger.Info("Cleaned up expired blacklist entries",
+			sharedLogging.NewField("entries_cleaned", result.RowsAffected),
+			sharedLogging.NewField("timestamp", time.Now().UTC()),
+		)
 	}
 
 	return nil

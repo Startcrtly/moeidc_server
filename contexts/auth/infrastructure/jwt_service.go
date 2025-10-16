@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"moeserver/contexts/auth/application"
+	sharedLogging "moeserver/shared/infrastructure/logging"
 
 	"github.com/golang-jwt/jwt/v5"
 )
@@ -14,6 +15,7 @@ type JWTService struct {
 	secretKey     []byte
 	issuer        string
 	tokenDuration time.Duration
+	logger        sharedLogging.Logger
 }
 
 // JWTClaims JWT声明
@@ -28,11 +30,12 @@ type JWTClaims struct {
 }
 
 // NewJWTService 创建JWT服务
-func NewJWTService(secretKey, issuer string, tokenDuration time.Duration) *JWTService {
+func NewJWTService(secretKey, issuer string, tokenDuration time.Duration, logger sharedLogging.Logger) *JWTService {
 	return &JWTService{
 		secretKey:     []byte(secretKey),
 		issuer:        issuer,
 		tokenDuration: tokenDuration,
+		logger:        logger,
 	}
 }
 
@@ -42,16 +45,16 @@ func (s *JWTService) GenerateToken(userID string, username string, email string,
 	if userID == "" {
 		return "", fmt.Errorf("用户ID不能为空")
 	}
-	
+
 	if username == "" {
 		return "", fmt.Errorf("用户名不能为空")
 	}
-	
+
 	// 设置默认值
 	if roles == nil {
 		roles = []string{}
 	}
-	
+
 	if permissions == nil {
 		permissions = []string{}
 	}
@@ -75,9 +78,16 @@ func (s *JWTService) GenerateToken(userID string, username string, email string,
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
 	tokenString, err := token.SignedString(s.secretKey)
 	if err != nil {
+		s.logger.Error("Failed to sign JWT token",
+			sharedLogging.NewField("user_id", userID),
+			sharedLogging.NewField("username", username),
+			sharedLogging.NewField("error", err.Error()),
+			sharedLogging.NewField("issuer", s.issuer),
+			sharedLogging.NewField("timestamp", time.Now().UTC()),
+		)
 		return "", fmt.Errorf("签名JWT令牌失败: %w", err)
 	}
-	
+
 	return tokenString, nil
 }
 
@@ -90,30 +100,59 @@ func (s *JWTService) ValidateToken(tokenString string) (*application.JWTClaims, 
 
 	token, err := jwt.ParseWithClaims(tokenString, &JWTClaims{}, func(token *jwt.Token) (any, error) {
 		if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
+			s.logger.Error("Unexpected JWT signing method",
+				sharedLogging.NewField("method", token.Header["alg"]),
+				sharedLogging.NewField("expected", "HMAC"),
+				sharedLogging.NewField("timestamp", time.Now().UTC()),
+			)
 			return nil, fmt.Errorf("意外的签名方法: %v", token.Header["alg"])
 		}
 		return s.secretKey, nil
 	})
 
 	if err != nil {
+		s.logger.Error("Failed to parse JWT token",
+			sharedLogging.NewField("error", err.Error()),
+			sharedLogging.NewField("token_length", len(tokenString)),
+			sharedLogging.NewField("timestamp", time.Now().UTC()),
+		)
 		return nil, fmt.Errorf("解析令牌失败: %w", err)
 	}
 
 	if !token.Valid {
+		s.logger.Warn("Invalid JWT token received",
+			sharedLogging.NewField("token_length", len(tokenString)),
+			sharedLogging.NewField("timestamp", time.Now().UTC()),
+		)
 		return nil, fmt.Errorf("无效的令牌")
 	}
 
 	claims, ok := token.Claims.(*JWTClaims)
 	if !ok {
+		s.logger.Error("Invalid JWT token claims type",
+			sharedLogging.NewField("claims_type", fmt.Sprintf("%T", token.Claims)),
+			sharedLogging.NewField("expected_type", "*JWTClaims"),
+			sharedLogging.NewField("timestamp", time.Now().UTC()),
+		)
 		return nil, fmt.Errorf("无效的令牌声明")
 	}
-	
+
 	// 验证必要字段
 	if claims.UserID == "" {
+		s.logger.Error("JWT token missing required user ID",
+			sharedLogging.NewField("username", claims.Username),
+			sharedLogging.NewField("email", claims.Email),
+			sharedLogging.NewField("timestamp", time.Now().UTC()),
+		)
 		return nil, fmt.Errorf("令牌缺少用户ID")
 	}
-	
+
 	if claims.Username == "" {
+		s.logger.Error("JWT token missing required username",
+			sharedLogging.NewField("user_id", claims.UserID),
+			sharedLogging.NewField("email", claims.Email),
+			sharedLogging.NewField("timestamp", time.Now().UTC()),
+		)
 		return nil, fmt.Errorf("令牌缺少用户名")
 	}
 
@@ -138,11 +177,21 @@ func (s *JWTService) RefreshToken(tokenString string) (string, error) {
 	})
 
 	if err != nil {
+		s.logger.Error("Failed to parse token for refresh",
+			sharedLogging.NewField("error", err.Error()),
+			sharedLogging.NewField("token_length", len(tokenString)),
+			sharedLogging.NewField("timestamp", time.Now().UTC()),
+		)
 		return "", fmt.Errorf("failed to parse token: %w", err)
 	}
 
 	claims, ok := token.Claims.(*JWTClaims)
 	if !ok {
+		s.logger.Error("Invalid token claims during refresh",
+			sharedLogging.NewField("claims_type", fmt.Sprintf("%T", token.Claims)),
+			sharedLogging.NewField("expected_type", "*JWTClaims"),
+			sharedLogging.NewField("timestamp", time.Now().UTC()),
+		)
 		return "", fmt.Errorf("invalid token claims")
 	}
 
