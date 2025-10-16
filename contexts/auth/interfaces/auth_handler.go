@@ -60,7 +60,22 @@ func (h *AuthHandler) Login(c *gin.Context) {
 		return
 	}
 
-	// 设置会话Cookie
+	// 检查是否需要双因子认证
+	if response.RequiresTwoFactor {
+		// 需要双因子认证，不设置会话Cookie，返回双因子认证信息
+		c.JSON(http.StatusOK, gin.H{
+			"message": "需要双因子认证",
+			"data": gin.H{
+				"requires_two_factor":   true,
+				"two_factor_session_id": response.TwoFactorSessionID,
+				"user_id":               response.User.ID,
+				"username":              response.User.Username,
+			},
+		})
+		return
+	}
+
+	// 不需要双因子认证，设置会话Cookie
 	h.setSessionCookie(c, response.SessionID, response.ExpiresAt)
 
 	c.JSON(http.StatusOK, gin.H{
@@ -215,9 +230,9 @@ func (h *AuthHandler) getSessionIDFromRequest(c *gin.Context) string {
 func (h *AuthHandler) setSessionCookie(c *gin.Context, sessionID string, expiresAt time.Time) {
 	// 从配置中获取认证配置
 	authConfig := h.getAuthConfig()
-	
+
 	maxAge := int(time.Until(expiresAt).Seconds())
-	
+
 	// 设置SameSite属性
 	sameSite := http.SameSiteLaxMode
 	switch strings.ToLower(authConfig.CookieSameSite) {
@@ -228,15 +243,15 @@ func (h *AuthHandler) setSessionCookie(c *gin.Context, sessionID string, expires
 	case "strict":
 		sameSite = http.SameSiteStrictMode
 	}
-	
+
 	c.SetSameSite(sameSite)
 	c.SetCookie(
-		"session_id",             // name
-		sessionID,                // value
-		maxAge,                   // maxAge
-		authConfig.CookiePath,    // path
-		authConfig.CookieDomain,  // domain
-		authConfig.CookieSecure,  // secure
+		"session_id",              // name
+		sessionID,                 // value
+		maxAge,                    // maxAge
+		authConfig.CookiePath,     // path
+		authConfig.CookieDomain,   // domain
+		authConfig.CookieSecure,   // secure
 		authConfig.CookieHttpOnly, // httpOnly
 	)
 }
@@ -273,7 +288,7 @@ func (h *AuthHandler) getAuthConfig() *AuthConfig {
 		CookieHttpOnly: true,
 		CookieSameSite: "lax",
 	}
-	
+
 	// 从环境变量中获取配置值
 	if cookieDomain := os.Getenv("AUTH_COOKIE_DOMAIN"); cookieDomain != "" {
 		config.CookieDomain = cookieDomain
@@ -286,7 +301,7 @@ func (h *AuthHandler) getAuthConfig() *AuthConfig {
 	if cookieSameSite := os.Getenv("AUTH_COOKIE_SAME_SITE"); cookieSameSite != "" {
 		config.CookieSameSite = cookieSameSite
 	}
-	
+
 	return config
 }
 

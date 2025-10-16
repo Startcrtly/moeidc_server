@@ -36,6 +36,12 @@ func NewAuthServiceProvider(cont container.Container, logger aclInfra.Logger) *A
 
 // RegisterServices 注册服务
 func (provider *AuthServiceProvider) RegisterServices() error {
+	// 首先注册TOTP服务提供者
+	totpProvider := NewTOTPServiceProvider(provider.container, provider.logger)
+	if err := totpProvider.RegisterServices(); err != nil {
+		return fmt.Errorf("failed to register TOTP services: %w", err)
+	}
+
 	// 注册会话仓储
 	err := provider.container.RegisterSingleton("auth.session_repository", func() interface{} {
 		db := provider.container.Get("database").(*gorm.DB)
@@ -173,5 +179,17 @@ func (provider *AuthServiceProvider) GetServiceName() string {
 
 // GetDependencies 获取依赖的服务提供者
 func (provider *AuthServiceProvider) GetDependencies() []string {
-	return []string{"shared", "rbac"}
+	return []string{"shared", "rbac", "cache"}
+}
+
+// Boot 启动服务
+func (provider *AuthServiceProvider) Boot() error {
+	// 启动TOTP服务提供者
+	totpProvider := NewTOTPServiceProvider(provider.container, provider.logger)
+	if err := totpProvider.Boot(); err != nil {
+		return fmt.Errorf("failed to boot TOTP services: %w", err)
+	}
+
+	provider.logger.Info("Auth service provider booted successfully")
+	return nil
 }
