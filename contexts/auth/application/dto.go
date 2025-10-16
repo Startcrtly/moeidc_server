@@ -40,6 +40,10 @@ type LoginResponse struct {
 	User *UserDTO `json:"user"`
 	// ExpiresAt 过期时间
 	ExpiresAt time.Time `json:"expires_at"`
+	// RequiresTwoFactor 是否需要双因子认证
+	RequiresTwoFactor bool `json:"requires_two_factor,omitempty"`
+	// TwoFactorSessionID 双因子认证会话ID
+	TwoFactorSessionID string `json:"two_factor_session_id,omitempty"`
 }
 
 // UserDTO 用户DTO
@@ -58,14 +62,16 @@ type UserDTO struct {
 
 // JWTClaims JWT声明
 type JWTClaims struct {
-	UserID      string   `json:"user_id"`
-	Username    string   `json:"username"`
-	Email       string   `json:"email"`
-	Roles       []string `json:"roles"`
-	Permissions []string `json:"permissions"`
-	IsActive    bool     `json:"is_active"`
-	ExpiresAt   int64    `json:"expires_at"`
-	IssuedAt    int64    `json:"issued_at"`
+	UserID             string   `json:"user_id"`
+	Username           string   `json:"username"`
+	Email              string   `json:"email"`
+	Roles              []string `json:"roles"`
+	Permissions        []string `json:"permissions"`
+	IsActive           bool     `json:"is_active"`
+	TwoFactorCompleted bool     `json:"two_factor_completed"`
+	TOTPEnabled        bool     `json:"totp_enabled"`
+	ExpiresAt          int64    `json:"expires_at"`
+	IssuedAt           int64    `json:"issued_at"`
 }
 
 // SessionInfo 会话信息
@@ -173,4 +179,177 @@ type AuthenticatedUser struct {
 	Email string `json:"email"`
 	// IsActive 用户是否激活
 	IsActive bool `json:"is_active"`
+}
+
+// SetupTOTPRequest 设置TOTP请求
+type SetupTOTPRequest struct {
+	UserID string `json:"user_id" validate:"required"`
+}
+
+// Validate 验证设置TOTP请求
+func (r *SetupTOTPRequest) Validate() error {
+	if r.UserID == "" {
+		return fmt.Errorf("用户ID不能为空")
+	}
+	return nil
+}
+
+// SetupTOTPResponse 设置TOTP响应
+type SetupTOTPResponse struct {
+	Secret    string `json:"secret"`
+	QRCodeURL string `json:"qr_code_url"`
+	QRCode    []byte `json:"qr_code"`
+	Issuer    string `json:"issuer"`
+	Account   string `json:"account"`
+}
+
+// VerifyTOTPSetupRequest 验证TOTP设置请求
+type VerifyTOTPSetupRequest struct {
+	UserID string `json:"user_id" validate:"required"`
+	Secret string `json:"secret" validate:"required"`
+	Code   string `json:"code" validate:"required"`
+}
+
+// Validate 验证TOTP设置验证请求
+func (r *VerifyTOTPSetupRequest) Validate() error {
+	if r.UserID == "" {
+		return fmt.Errorf("用户ID不能为空")
+	}
+	if r.Secret == "" {
+		return fmt.Errorf("TOTP密钥不能为空")
+	}
+	if r.Code == "" {
+		return fmt.Errorf("验证码不能为空")
+	}
+	return nil
+}
+
+// DisableTOTPRequest 禁用TOTP请求
+type DisableTOTPRequest struct {
+	UserID string `json:"user_id" validate:"required"`
+}
+
+// Validate 验证禁用TOTP请求
+func (r *DisableTOTPRequest) Validate() error {
+	if r.UserID == "" {
+		return fmt.Errorf("用户ID不能为空")
+	}
+	return nil
+}
+
+// ValidateTOTPCodeRequest 验证TOTP代码请求
+type ValidateTOTPCodeRequest struct {
+	UserID string `json:"user_id" validate:"required"`
+	Code   string `json:"code" validate:"required"`
+}
+
+// Validate 验证TOTP代码验证请求
+func (r *ValidateTOTPCodeRequest) Validate() error {
+	if r.UserID == "" {
+		return fmt.Errorf("用户ID不能为空")
+	}
+	if r.Code == "" {
+		return fmt.Errorf("验证码不能为空")
+	}
+	return nil
+}
+
+// ValidateTOTPCodeResponse 验证TOTP代码响应
+type ValidateTOTPCodeResponse struct {
+	Valid     bool      `json:"valid"`
+	UserID    string    `json:"user_id"`
+	Timestamp time.Time `json:"timestamp"`
+}
+
+// ValidateRecoveryCodeRequest 验证恢复代码请求
+type ValidateRecoveryCodeRequest struct {
+	UserID string `json:"user_id" validate:"required"`
+	Code   string `json:"code" validate:"required"`
+}
+
+// Validate 验证恢复代码验证请求
+func (r *ValidateRecoveryCodeRequest) Validate() error {
+	if r.UserID == "" {
+		return fmt.Errorf("用户ID不能为空")
+	}
+	if r.Code == "" {
+		return fmt.Errorf("恢复代码不能为空")
+	}
+	return nil
+}
+
+// ValidateRecoveryCodeResponse 验证恢复代码响应
+type ValidateRecoveryCodeResponse struct {
+	Valid  bool   `json:"valid"`
+	UserID string `json:"user_id"`
+}
+
+// GenerateRecoveryCodesRequest 生成恢复代码请求
+type GenerateRecoveryCodesRequest struct {
+	UserID string `json:"user_id" validate:"required"`
+}
+
+// Validate 验证生成恢复代码请求
+func (r *GenerateRecoveryCodesRequest) Validate() error {
+	if r.UserID == "" {
+		return fmt.Errorf("用户ID不能为空")
+	}
+	return nil
+}
+
+// GenerateRecoveryCodesResponse 生成恢复代码响应
+type GenerateRecoveryCodesResponse struct {
+	Codes  []string `json:"codes"`
+	UserID string   `json:"user_id"`
+}
+
+// GetTOTPStatusRequest 获取TOTP状态请求
+type GetTOTPStatusRequest struct {
+	UserID string `json:"user_id" validate:"required"`
+}
+
+// Validate 验证获取TOTP状态请求
+func (r *GetTOTPStatusRequest) Validate() error {
+	if r.UserID == "" {
+		return fmt.Errorf("用户ID不能为空")
+	}
+	return nil
+}
+
+// GetTOTPStatusResponse 获取TOTP状态响应
+type GetTOTPStatusResponse struct {
+	UserID           string     `json:"user_id"`
+	Enabled          bool       `json:"enabled"`
+	BackupCodesCount int        `json:"backup_codes_count"`
+	LastUsedAt       *time.Time `json:"last_used_at"`
+	CreatedAt        time.Time  `json:"created_at"`
+	UpdatedAt        time.Time  `json:"updated_at"`
+}
+
+// TwoFactorLoginRequest 双因子认证登录请求
+type TwoFactorLoginRequest struct {
+	SessionID string `json:"session_id" validate:"required"`
+	Code      string `json:"code" validate:"required"`
+	CodeType  string `json:"code_type" validate:"required"` // "totp" 或 "recovery"
+}
+
+// Validate 验证双因子认证登录请求
+func (r *TwoFactorLoginRequest) Validate() error {
+	if r.SessionID == "" {
+		return fmt.Errorf("会话ID不能为空")
+	}
+	if r.Code == "" {
+		return fmt.Errorf("验证码不能为空")
+	}
+	if r.CodeType != "totp" && r.CodeType != "recovery" {
+		return fmt.Errorf("验证码类型必须是 'totp' 或 'recovery'")
+	}
+	return nil
+}
+
+// TwoFactorLoginResponse 双因子认证登录响应
+type TwoFactorLoginResponse struct {
+	SessionID string    `json:"session_id"`
+	User      *UserDTO  `json:"user"`
+	ExpiresAt time.Time `json:"expires_at"`
 }

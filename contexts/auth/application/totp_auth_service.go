@@ -1,0 +1,392 @@
+package application
+
+import (
+	"context"
+	"fmt"
+
+	"moeserver/contexts/auth/domain"
+	shareddomain "moeserver/shared/domain"
+	"moeserver/shared/infrastructure/events"
+	"moeserver/shared/infrastructure/persistence"
+	"moeserver/shared/infrastructure/totp"
+)
+
+// TOTPAuthService TOTP认证服务
+type TOTPAuthService struct {
+	totpService          totp.TOTPService
+	twoFactorSessionRepo domain.TwoFactorSessionRepository
+	uow                  persistence.UnitOfWork
+	eventBus             events.EventBus
+	rbacACL              RBACPermissionService
+}
+
+// NewTOTPAuthService 创建TOTP认证服务
+func NewTOTPAuthService(
+	totpService totp.TOTPService,
+	twoFactorSessionRepo domain.TwoFactorSessionRepository,
+	uow persistence.UnitOfWork,
+	eventBus events.EventBus,
+	rbacACL RBACPermissionService,
+) *TOTPAuthService {
+	return &TOTPAuthService{
+		totpService:          totpService,
+		twoFactorSessionRepo: twoFactorSessionRepo,
+		uow:                  uow,
+		eventBus:             eventBus,
+		rbacACL:              rbacACL,
+	}
+}
+
+// SetupTOTP 设置TOTP
+func (s *TOTPAuthService) SetupTOTP(ctx context.Context, request *SetupTOTPRequest) (*SetupTOTPResponse, error) {
+	// 验证请求
+	if err := request.Validate(); err != nil {
+		return nil, shareddomain.NewValidationError(fmt.Sprintf("请求验证失败: %v", err))
+	}
+
+	// 检查权限
+	permissionResult, err := s.rbacACL.ValidateUserPermission(ctx, request.UserID, "totp:enable")
+	if err != nil {
+		return nil, shareddomain.NewInfrastructureError("权限检查失败")
+	}
+	if !permissionResult.HasPermission {
+		return nil, shareddomain.NewForbiddenError("没有启用TOTP的权限")
+	}
+
+	// 开始工作单元
+	if err := s.uow.Begin(ctx); err != nil {
+		return nil, fmt.Errorf("无法启动工作单元: %w", err)
+	}
+
+	defer func() {
+		if r := recover(); r != nil {
+			s.uow.Rollback(ctx)
+			panic(r)
+		}
+	}()
+
+	// 生成TOTP密钥
+	secret, err := s.totpService.GenerateSecret(ctx, request.UserID)
+	if err != nil {
+		s.uow.Rollback(ctx)
+		return nil, fmt.Errorf("生成TOTP密钥失败: %w", err)
+	}
+
+	// 生成二维码
+	qrCode, err := s.totpService.GenerateQRCode(secret.Secret, secret.Issuer, secret.Account)
+	if err != nil {
+		s.uow.Rollback(ctx)
+		return nil, fmt.Errorf("生成二维码失败: %w", err)
+	}
+
+	// 提交工作单元
+	if err := s.uow.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("提交工作单元失败: %w", err)
+	}
+
+	return &SetupTOTPResponse{
+		Secret:    secret.Secret,
+		QRCodeURL: secret.QRCodeURL,
+		QRCode:    qrCode,
+		Issuer:    secret.Issuer,
+		Account:   secret.Account,
+	}, nil
+}
+
+// VerifyTOTPSetup 验证TOTP设置
+func (s *TOTPAuthService) VerifyTOTPSetup(ctx context.Context, request *VerifyTOTPSetupRequest) error {
+	// 验证请求
+	if err := request.Validate(); err != nil {
+		return shareddomain.NewValidationError(fmt.Sprintf("请求验证失败: %v", err))
+	}
+
+	// 检查权限
+	permissionResult, err := s.rbacACL.ValidateUserPermission(ctx, request.UserID, "totp:enable")
+	if err != nil {
+		return shareddomain.NewInfrastructureError("权限检查失败")
+	}
+	if !permissionResult.HasPermission {
+		return shareddomain.NewForbiddenError("没有启用TOTP的权限")
+	}
+
+	// 开始工作单元
+	if err := s.uow.Begin(ctx); err != nil {
+		return fmt.Errorf("无法启动工作单元: %w", err)
+	}
+
+	defer func() {
+		if r := recover(); r != nil {
+			s.uow.Rollback(ctx)
+			panic(r)
+		}
+	}()
+
+	// 启用TOTP
+	if err := s.totpService.EnableTOTP(ctx, request.UserID, request.Secret, request.Code); err != nil {
+		s.uow.Rollback(ctx)
+		return fmt.Errorf("启用TOTP失败: %w", err)
+	}
+
+	// 提交工作单元
+	if err := s.uow.Commit(ctx); err != nil {
+		return fmt.Errorf("提交工作单元失败: %w", err)
+	}
+
+	return nil
+}
+
+// DisableTOTP 禁用TOTP
+func (s *TOTPAuthService) DisableTOTP(ctx context.Context, request *DisableTOTPRequest) error {
+	// 验证请求
+	if err := request.Validate(); err != nil {
+		return shareddomain.NewValidationError(fmt.Sprintf("请求验证失败: %v", err))
+	}
+
+	// 检查权限
+	permissionResult, err := s.rbacACL.ValidateUserPermission(ctx, request.UserID, "totp:disable")
+	if err != nil {
+		return shareddomain.NewInfrastructureError("权限检查失败")
+	}
+	if !permissionResult.HasPermission {
+		return shareddomain.NewForbiddenError("没有禁用TOTP的权限")
+	}
+
+	// 开始工作单元
+	if err := s.uow.Begin(ctx); err != nil {
+		return fmt.Errorf("无法启动工作单元: %w", err)
+	}
+
+	defer func() {
+		if r := recover(); r != nil {
+			s.uow.Rollback(ctx)
+			panic(r)
+		}
+	}()
+
+	// 禁用TOTP
+	if err := s.totpService.DisableTOTP(ctx, request.UserID); err != nil {
+		s.uow.Rollback(ctx)
+		return fmt.Errorf("禁用TOTP失败: %w", err)
+	}
+
+	// 提交工作单元
+	if err := s.uow.Commit(ctx); err != nil {
+		return fmt.Errorf("提交工作单元失败: %w", err)
+	}
+
+	return nil
+}
+
+// ValidateTOTPCode 验证TOTP代码
+func (s *TOTPAuthService) ValidateTOTPCode(ctx context.Context, request *ValidateTOTPCodeRequest) (*ValidateTOTPCodeResponse, error) {
+	// 验证请求
+	if err := request.Validate(); err != nil {
+		return nil, shareddomain.NewValidationError(fmt.Sprintf("请求验证失败: %v", err))
+	}
+
+	// 开始工作单元
+	if err := s.uow.Begin(ctx); err != nil {
+		return nil, fmt.Errorf("无法启动工作单元: %w", err)
+	}
+
+	defer func() {
+		if r := recover(); r != nil {
+			s.uow.Rollback(ctx)
+			panic(r)
+		}
+	}()
+
+	// 验证TOTP代码
+	result, err := s.totpService.ValidateCode(ctx, request.UserID, request.Code)
+	if err != nil {
+		s.uow.Rollback(ctx)
+		return nil, fmt.Errorf("验证TOTP代码失败: %w", err)
+	}
+
+	// 提交工作单元
+	if err := s.uow.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("提交工作单元失败: %w", err)
+	}
+
+	return &ValidateTOTPCodeResponse{
+		Valid:     result.Valid,
+		UserID:    result.UserID,
+		Timestamp: result.Timestamp,
+	}, nil
+}
+
+// ValidateRecoveryCode 验证恢复代码
+func (s *TOTPAuthService) ValidateRecoveryCode(ctx context.Context, request *ValidateRecoveryCodeRequest) (*ValidateRecoveryCodeResponse, error) {
+	// 验证请求
+	if err := request.Validate(); err != nil {
+		return nil, shareddomain.NewValidationError(fmt.Sprintf("请求验证失败: %v", err))
+	}
+
+	// 开始工作单元
+	if err := s.uow.Begin(ctx); err != nil {
+		return nil, fmt.Errorf("无法启动工作单元: %w", err)
+	}
+
+	defer func() {
+		if r := recover(); r != nil {
+			s.uow.Rollback(ctx)
+			panic(r)
+		}
+	}()
+
+	// 验证恢复代码
+	err := s.totpService.ValidateRecoveryCode(ctx, request.UserID, request.Code)
+	if err != nil {
+		s.uow.Rollback(ctx)
+		return &ValidateRecoveryCodeResponse{
+			Valid:  false,
+			UserID: request.UserID,
+		}, err
+	}
+
+	// 提交工作单元
+	if err := s.uow.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("提交工作单元失败: %w", err)
+	}
+
+	return &ValidateRecoveryCodeResponse{
+		Valid:  true,
+		UserID: request.UserID,
+	}, nil
+}
+
+// GenerateRecoveryCodes 生成恢复代码
+func (s *TOTPAuthService) GenerateRecoveryCodes(ctx context.Context, request *GenerateRecoveryCodesRequest) (*GenerateRecoveryCodesResponse, error) {
+	// 验证请求
+	if err := request.Validate(); err != nil {
+		return nil, shareddomain.NewValidationError(fmt.Sprintf("请求验证失败: %v", err))
+	}
+
+	// 检查权限
+	permissionResult, err := s.rbacACL.ValidateUserPermission(ctx, request.UserID, "totp:manage")
+	if err != nil {
+		return nil, shareddomain.NewInfrastructureError("权限检查失败")
+	}
+	if !permissionResult.HasPermission {
+		return nil, shareddomain.NewForbiddenError("没有管理TOTP的权限")
+	}
+
+	// 开始工作单元
+	if err := s.uow.Begin(ctx); err != nil {
+		return nil, fmt.Errorf("无法启动工作单元: %w", err)
+	}
+
+	defer func() {
+		if r := recover(); r != nil {
+			s.uow.Rollback(ctx)
+			panic(r)
+		}
+	}()
+
+	// 生成恢复代码
+	codes, err := s.totpService.GenerateRecoveryCodes(ctx, request.UserID)
+	if err != nil {
+		s.uow.Rollback(ctx)
+		return nil, fmt.Errorf("生成恢复代码失败: %w", err)
+	}
+
+	// 提交工作单元
+	if err := s.uow.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("提交工作单元失败: %w", err)
+	}
+
+	return &GenerateRecoveryCodesResponse{
+		Codes:  codes,
+		UserID: request.UserID,
+	}, nil
+}
+
+// GetTOTPStatus 获取TOTP状态
+func (s *TOTPAuthService) GetTOTPStatus(ctx context.Context, request *GetTOTPStatusRequest) (*GetTOTPStatusResponse, error) {
+	// 验证请求
+	if err := request.Validate(); err != nil {
+		return nil, shareddomain.NewValidationError(fmt.Sprintf("请求验证失败: %v", err))
+	}
+
+	// 检查权限
+	permissionResult, err := s.rbacACL.ValidateUserPermission(ctx, request.UserID, "totp:view_status")
+	if err != nil {
+		return nil, shareddomain.NewInfrastructureError("权限检查失败")
+	}
+	if !permissionResult.HasPermission {
+		return nil, shareddomain.NewForbiddenError("没有查看TOTP状态的权限")
+	}
+
+	// 获取TOTP状态
+	status, err := s.totpService.GetTOTPStatus(ctx, request.UserID)
+	if err != nil {
+		return nil, fmt.Errorf("获取TOTP状态失败: %w", err)
+	}
+
+	return &GetTOTPStatusResponse{
+		UserID:           status.UserID,
+		Enabled:          status.Enabled,
+		BackupCodesCount: status.BackupCodesCount,
+		LastUsedAt:       status.LastUsedAt,
+		CreatedAt:        status.CreatedAt,
+		UpdatedAt:        status.UpdatedAt,
+	}, nil
+}
+
+// CompleteTwoFactorSession 完成双因子认证会话
+func (s *TOTPAuthService) CompleteTwoFactorSession(ctx context.Context, sessionID string) (*domain.TwoFactorSession, error) {
+	if sessionID == "" {
+		return nil, shareddomain.NewValidationError("会话ID不能为空")
+	}
+
+	// 开始工作单元
+	if err := s.uow.Begin(ctx); err != nil {
+		return nil, fmt.Errorf("无法启动工作单元: %w", err)
+	}
+
+	defer func() {
+		if r := recover(); r != nil {
+			s.uow.Rollback(ctx)
+			panic(r)
+		}
+	}()
+
+	// 查找双因子认证会话
+	session, err := s.twoFactorSessionRepo.FindBySessionID(ctx, sessionID)
+	if err != nil {
+		s.uow.Rollback(ctx)
+		return nil, shareddomain.NewNotFoundError("双因子认证会话未找到")
+	}
+
+	// 完成TOTP验证
+	if err := session.CompleteTOTPVerification(); err != nil {
+		s.uow.Rollback(ctx)
+		return nil, fmt.Errorf("完成TOTP验证失败: %w", err)
+	}
+
+	// 保存会话
+	if err := s.twoFactorSessionRepo.Save(ctx, session); err != nil {
+		s.uow.Rollback(ctx)
+		return nil, fmt.Errorf("保存双因子认证会话失败: %w", err)
+	}
+
+	// 发布领域事件
+	for _, event := range session.DomainEvents() {
+		if err := s.eventBus.Publish(ctx, event); err != nil {
+			fmt.Printf("发布领域事件失败: %v\n", err)
+		}
+	}
+	session.ClearDomainEvents()
+
+	// 提交工作单元
+	if err := s.uow.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("提交工作单元失败: %w", err)
+	}
+
+	return session, nil
+}
+
+// CleanupExpiredTwoFactorSessions 清理过期的双因子认证会话
+func (s *TOTPAuthService) CleanupExpiredTwoFactorSessions(ctx context.Context) error {
+	return s.twoFactorSessionRepo.CleanupExpiredSessions(ctx)
+}

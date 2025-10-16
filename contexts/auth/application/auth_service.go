@@ -18,21 +18,25 @@ import (
 
 // AuthService 认证服务
 type AuthService struct {
-	sessionRepo        domain.SessionRepository
-	tokenBlacklistRepo domain.TokenBlacklistRepository
-	jwtService         JWTService
-	uow                persistence.UnitOfWork
-	eventBus           events.EventBus
-	cache              infrastructure.Cache
-	rbacACL            RBACPermissionService     // 通过防腐层访问RBAC服务
-	userAuthService    UserAuthenticationService // 用户认证服务
+	sessionRepo          domain.SessionRepository
+	twoFactorSessionRepo domain.TwoFactorSessionRepository
+	tokenBlacklistRepo   domain.TokenBlacklistRepository
+	jwtService           JWTService
+	totpAuthService      *TOTPAuthService
+	uow                  persistence.UnitOfWork
+	eventBus             events.EventBus
+	cache                infrastructure.Cache
+	rbacACL              RBACPermissionService     // 通过防腐层访问RBAC服务
+	userAuthService      UserAuthenticationService // 用户认证服务
 }
 
 // NewAuthService 创建认证服务
 func NewAuthService(
 	sessionRepo domain.SessionRepository,
+	twoFactorSessionRepo domain.TwoFactorSessionRepository,
 	tokenBlacklistRepo domain.TokenBlacklistRepository,
 	jwtService JWTService,
+	totpAuthService *TOTPAuthService,
 	uow persistence.UnitOfWork,
 	eventBus events.EventBus,
 	cache infrastructure.Cache,
@@ -40,14 +44,16 @@ func NewAuthService(
 	userAuthService UserAuthenticationService,
 ) *AuthService {
 	return &AuthService{
-		sessionRepo:        sessionRepo,
-		tokenBlacklistRepo: tokenBlacklistRepo,
-		jwtService:         jwtService,
-		uow:                uow,
-		eventBus:           eventBus,
-		cache:              cache,
-		rbacACL:            rbacACL,
-		userAuthService:    userAuthService,
+		sessionRepo:          sessionRepo,
+		twoFactorSessionRepo: twoFactorSessionRepo,
+		tokenBlacklistRepo:   tokenBlacklistRepo,
+		jwtService:           jwtService,
+		totpAuthService:      totpAuthService,
+		uow:                  uow,
+		eventBus:             eventBus,
+		cache:                cache,
+		rbacACL:              rbacACL,
+		userAuthService:      userAuthService,
 	}
 }
 
@@ -103,9 +109,23 @@ func (s *AuthService) Login(ctx context.Context, request *LoginRequest) (*LoginR
 	roles := userPermissions.Roles
 	permissions := userPermissions.Permissions
 
-	// 生成JWT令牌
+	// 检查用户是否启用了TOTP
+	totpStatus, err := s.totpAuthService.GetTOTPStatus(ctx, &GetTOTPStatusRequest{UserID: userID})
+	if err != nil {
+		// TOTP状态检查失败不应该阻止登录，记录错误但继续
+		fmt.Printf("检查TOTP状态失败: %v\n", err)
+	}
+
+	totpEnabled := totpStatus != nil && totpStatus.Enabled
+
+	// 如果用户启用了TOTP，创建双因子认证会话
+	if totpEnabled {
+		return s.createTwoFactorSession(ctx, userID, username, email, roles, permissions, authenticatedUser.IsActive, request)
+	}
+
+	// 用户未启用TOTP，按原有流程生成JWT令牌
 	expiresAt := time.Now().Add(24 * time.Hour) // 24小时过期
-	jwtToken, err := s.jwtService.GenerateToken(userID, username, email, roles, permissions, true, expiresAt)
+	jwtToken, err := s.jwtService.GenerateTokenWithTwoFactor(userID, username, email, roles, permissions, true, false, false, expiresAt)
 	if err != nil {
 		// 确保事务回滚
 		if rollbackErr := s.uow.Rollback(ctx); rollbackErr != nil {
@@ -340,15 +360,17 @@ func (s *AuthService) RefreshSession(ctx context.Context, sessionID string) (*Se
 		return nil, shareddomain.NewUnauthorizedError("无效的JWT令牌")
 	}
 
-	// 生成新的JWT令牌
+	// 生成新的JWT令牌（保持原有的双因子认证状态）
 	newExpiresAt := time.Now().Add(24 * time.Hour)
-	newJWTToken, err := s.jwtService.GenerateToken(
+	newJWTToken, err := s.jwtService.GenerateTokenWithTwoFactor(
 		claims.UserID,
 		claims.Username,
 		claims.Email,
 		claims.Roles,
 		claims.Permissions,
 		claims.IsActive,
+		claims.TwoFactorCompleted,
+		claims.TOTPEnabled,
 		newExpiresAt,
 	)
 	if err != nil {
@@ -486,4 +508,210 @@ func (s *AuthService) generateSessionID() (string, error) {
 		return "", err
 	}
 	return hex.EncodeToString(bytes), nil
+}
+
+// createTwoFactorSession 创建双因子认证会话
+func (s *AuthService) createTwoFactorSession(ctx context.Context, userID, username, email string, roles, permissions []string, isActive bool, request *LoginRequest) (*LoginResponse, error) {
+	// 生成会话ID
+	sessionID, err := s.generateSessionID()
+	if err != nil {
+		s.uow.Rollback(ctx)
+		return nil, shareddomain.NewInfrastructureError("会话服务暂时不可用")
+	}
+
+	// 创建客户端信息
+	clientInfo := &domain.ClientInfo{
+		IPAddress: request.ClientIP,
+		UserAgent: request.UserAgent,
+		DeviceID:  request.DeviceID,
+	}
+
+	// 创建双因子认证会话（15分钟过期）
+	twoFactorSession, err := domain.NewTwoFactorSession(
+		sessionID,
+		userID,
+		username,
+		email,
+		roles,
+		permissions,
+		isActive,
+		clientInfo,
+		true, // TOTP required
+		15*time.Minute,
+	)
+	if err != nil {
+		s.uow.Rollback(ctx)
+		return nil, shareddomain.NewValidationError(fmt.Sprintf("双因子认证会话创建失败: %v", err))
+	}
+
+	// 保存双因子认证会话
+	if err := s.twoFactorSessionRepo.Save(ctx, twoFactorSession); err != nil {
+		s.uow.Rollback(ctx)
+		return nil, shareddomain.NewInfrastructureError("双因子认证会话存储服务暂时不可用")
+	}
+
+	// 发布领域事件
+	for _, event := range twoFactorSession.DomainEvents() {
+		if err := s.eventBus.Publish(ctx, event); err != nil {
+			fmt.Printf("发布领域事件失败: %v\n", err)
+		}
+	}
+	twoFactorSession.ClearDomainEvents()
+
+	// 提交工作单元
+	if err := s.uow.Commit(ctx); err != nil {
+		return nil, shareddomain.NewInfrastructureError("登录操作提交失败，请重试")
+	}
+
+	// 返回需要双因子认证的响应
+	return &LoginResponse{
+		SessionID: sessionID,
+		User: &UserDTO{
+			ID:       userID,
+			Username: username,
+			Email:    email,
+			Roles:    roles,
+			IsActive: isActive,
+		},
+		ExpiresAt:          twoFactorSession.ExpiresAt(),
+		RequiresTwoFactor:  true,
+		TwoFactorSessionID: sessionID,
+	}, nil
+}
+
+// CompleteTwoFactorAuth 完成双因子认证
+func (s *AuthService) CompleteTwoFactorAuth(ctx context.Context, request *TwoFactorLoginRequest) (*LoginResponse, error) {
+	// 验证请求
+	if err := request.Validate(); err != nil {
+		return nil, shareddomain.NewValidationError(fmt.Sprintf("请求验证失败: %v", err))
+	}
+
+	// 开始工作单元
+	if err := s.uow.Begin(ctx); err != nil {
+		return nil, fmt.Errorf("无法启动工作单元: %w", err)
+	}
+
+	defer func() {
+		if r := recover(); r != nil {
+			s.uow.Rollback(ctx)
+			panic(r)
+		}
+	}()
+
+	// 查找双因子认证会话
+	twoFactorSession, err := s.twoFactorSessionRepo.FindBySessionID(ctx, request.SessionID)
+	if err != nil {
+		s.uow.Rollback(ctx)
+		return nil, shareddomain.NewNotFoundError("双因子认证会话未找到")
+	}
+
+	// 检查会话是否有效
+	if !twoFactorSession.IsValid() {
+		s.uow.Rollback(ctx)
+		return nil, shareddomain.NewUnauthorizedError("双因子认证会话已过期或无效")
+	}
+
+	// 验证TOTP或恢复代码
+	var validationErr error
+	if request.CodeType == "totp" {
+		_, validationErr = s.totpAuthService.ValidateTOTPCode(ctx, &ValidateTOTPCodeRequest{
+			UserID: twoFactorSession.UserID(),
+			Code:   request.Code,
+		})
+	} else if request.CodeType == "recovery" {
+		_, validationErr = s.totpAuthService.ValidateRecoveryCode(ctx, &ValidateRecoveryCodeRequest{
+			UserID: twoFactorSession.UserID(),
+			Code:   request.Code,
+		})
+	} else {
+		s.uow.Rollback(ctx)
+		return nil, shareddomain.NewValidationError("无效的验证码类型")
+	}
+
+	if validationErr != nil {
+		s.uow.Rollback(ctx)
+		return nil, fmt.Errorf("验证码验证失败: %w", validationErr)
+	}
+
+	// 完成TOTP验证
+	if err := twoFactorSession.CompleteTOTPVerification(); err != nil {
+		s.uow.Rollback(ctx)
+		return nil, fmt.Errorf("完成TOTP验证失败: %w", err)
+	}
+
+	// 保存双因子认证会话
+	if err := s.twoFactorSessionRepo.Save(ctx, twoFactorSession); err != nil {
+		s.uow.Rollback(ctx)
+		return nil, fmt.Errorf("保存双因子认证会话失败: %w", err)
+	}
+
+	// 生成最终的JWT令牌（包含双因子认证完成标记）
+	expiresAt := time.Now().Add(24 * time.Hour)
+	jwtToken, err := s.jwtService.GenerateTokenWithTwoFactor(
+		twoFactorSession.UserID(),
+		twoFactorSession.Username(),
+		twoFactorSession.Email(),
+		twoFactorSession.Roles(),
+		twoFactorSession.Permissions(),
+		twoFactorSession.IsActive(),
+		true, // two factor completed
+		true, // TOTP enabled
+		expiresAt,
+	)
+	if err != nil {
+		s.uow.Rollback(ctx)
+		return nil, shareddomain.NewInfrastructureError("令牌生成服务暂时不可用")
+	}
+
+	// 生成最终会话ID
+	finalSessionID, err := s.generateSessionID()
+	if err != nil {
+		s.uow.Rollback(ctx)
+		return nil, shareddomain.NewInfrastructureError("会话服务暂时不可用")
+	}
+
+	// 创建最终会话
+	session, err := domain.NewSession(finalSessionID, twoFactorSession.UserID(), jwtToken, "", expiresAt, twoFactorSession.ClientInfo())
+	if err != nil {
+		s.uow.Rollback(ctx)
+		return nil, shareddomain.NewValidationError(fmt.Sprintf("会话创建失败: %v", err))
+	}
+
+	// 保存最终会话
+	if err := s.sessionRepo.Save(ctx, session); err != nil {
+		s.uow.Rollback(ctx)
+		return nil, shareddomain.NewInfrastructureError("会话存储服务暂时不可用")
+	}
+
+	// 发布登录完成事件
+	loginEvent := domain.NewUserLoggedInEvent(twoFactorSession.UserID(), finalSessionID, twoFactorSession.ClientInfo().IPAddress, twoFactorSession.ClientInfo().UserAgent)
+	if err := s.eventBus.Publish(ctx, loginEvent); err != nil {
+		fmt.Printf("发布登录事件失败: %v\n", err)
+	}
+
+	// 发布双因子认证会话的领域事件
+	for _, event := range twoFactorSession.DomainEvents() {
+		if err := s.eventBus.Publish(ctx, event); err != nil {
+			fmt.Printf("发布领域事件失败: %v\n", err)
+		}
+	}
+	twoFactorSession.ClearDomainEvents()
+
+	// 提交工作单元
+	if err := s.uow.Commit(ctx); err != nil {
+		return nil, shareddomain.NewInfrastructureError("双因子认证完成操作提交失败，请重试")
+	}
+
+	return &LoginResponse{
+		SessionID: finalSessionID,
+		User: &UserDTO{
+			ID:       twoFactorSession.UserID(),
+			Username: twoFactorSession.Username(),
+			Email:    twoFactorSession.Email(),
+			Roles:    twoFactorSession.Roles(),
+			IsActive: twoFactorSession.IsActive(),
+		},
+		ExpiresAt:         expiresAt,
+		RequiresTwoFactor: false,
+	}, nil
 }

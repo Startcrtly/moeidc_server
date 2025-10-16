@@ -55,3 +55,32 @@ type TokenBlacklistRepository interface {
 	// CountBlacklistEntries 统计黑名单条目数量
 	CountBlacklistEntries(ctx context.Context) (int64, error)
 }
+
+// TwoFactorSessionRepository 双因子认证会话仓储接口
+type TwoFactorSessionRepository interface {
+	persistence.Repository[*TwoFactorSession]
+
+	// FindBySessionID 根据会话ID查找双因子认证会话
+	FindBySessionID(ctx context.Context, sessionID string) (*TwoFactorSession, error)
+
+	// FindByUserID 根据用户ID查找双因子认证会话
+	FindByUserID(ctx context.Context, userID string) ([]*TwoFactorSession, error)
+
+	// FindPendingByUserID 根据用户ID查找待验证的双因子认证会话
+	FindPendingByUserID(ctx context.Context, userID string) ([]*TwoFactorSession, error)
+
+	// DeleteExpiredSessions 删除过期的双因子认证会话
+	DeleteExpiredSessions(ctx context.Context) error
+
+	// DeleteByUserID 删除用户的所有双因子认证会话
+	DeleteByUserID(ctx context.Context, userID string) error
+
+	// CountPendingSessions 统计待验证的双因子认证会话数量
+	CountPendingSessions(ctx context.Context) (int64, error)
+
+	// CountPendingSessionsByUserID 统计用户待验证的双因子认证会话数量
+	CountPendingSessionsByUserID(ctx context.Context, userID string) (int64, error)
+
+	// CleanupExpiredSessions 清理过期会话
+	CleanupExpiredSessions(ctx context.Context) error
+}

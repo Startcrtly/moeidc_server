@@ -157,3 +157,103 @@ func NewAuthenticationFailedEvent(username, clientIP, userAgent, reason string) 
 		Timestamp:       time.Now(),
 	}
 }
+
+// TwoFactorSessionCreatedEvent 双因子认证会话创建事件
+type TwoFactorSessionCreatedEvent struct {
+	*domain.BaseDomainEvent
+	SessionID    string `json:"session_id"`
+	UserID       string `json:"user_id"`
+	TOTPRequired bool   `json:"totp_required"`
+}
+
+// NewTwoFactorSessionCreatedEvent 创建双因子认证会话创建事件
+func NewTwoFactorSessionCreatedEvent(sessionID, userID string, totpRequired bool) *TwoFactorSessionCreatedEvent {
+	return &TwoFactorSessionCreatedEvent{
+		BaseDomainEvent: domain.NewBaseDomainEvent("two_factor_session.created", sessionID, "TwoFactorSession", 1),
+		SessionID:       sessionID,
+		UserID:          userID,
+		TOTPRequired:    totpRequired,
+	}
+}
+
+// TwoFactorTOTPCompletedEvent TOTP验证完成事件
+type TwoFactorTOTPCompletedEvent struct {
+	*domain.BaseDomainEvent
+	SessionID string `json:"session_id"`
+	UserID    string `json:"user_id"`
+}
+
+// NewTwoFactorTOTPCompletedEvent 创建TOTP验证完成事件
+func NewTwoFactorTOTPCompletedEvent(sessionID, userID string) *TwoFactorTOTPCompletedEvent {
+	return &TwoFactorTOTPCompletedEvent{
+		BaseDomainEvent: domain.NewBaseDomainEvent("two_factor_session.totp_completed", sessionID, "TwoFactorSession", 1),
+		SessionID:       sessionID,
+		UserID:          userID,
+	}
+}
+
+// TwoFactorAuthCompletedEvent 双因子认证完成事件
+type TwoFactorAuthCompletedEvent struct {
+	*domain.BaseDomainEvent
+	SessionID string `json:"session_id"`
+	UserID    string `json:"user_id"`
+}
+
+// NewTwoFactorAuthCompletedEvent 创建双因子认证完成事件
+func NewTwoFactorAuthCompletedEvent(sessionID, userID string) *TwoFactorAuthCompletedEvent {
+	return &TwoFactorAuthCompletedEvent{
+		BaseDomainEvent: domain.NewBaseDomainEvent("two_factor_auth.completed", sessionID, "TwoFactorSession", 1),
+		SessionID:       sessionID,
+		UserID:          userID,
+	}
+}
+
+// TwoFactorSessionCancelledEvent 双因子认证会话取消事件
+type TwoFactorSessionCancelledEvent struct {
+	*domain.BaseDomainEvent
+	SessionID string `json:"session_id"`
+	UserID    string `json:"user_id"`
+}
+
+// NewTwoFactorSessionCancelledEvent 创建双因子认证会话取消事件
+func NewTwoFactorSessionCancelledEvent(sessionID, userID string) *TwoFactorSessionCancelledEvent {
+	return &TwoFactorSessionCancelledEvent{
+		BaseDomainEvent: domain.NewBaseDomainEvent("two_factor_session.cancelled", sessionID, "TwoFactorSession", 1),
+		SessionID:       sessionID,
+		UserID:          userID,
+	}
+}
+
+// TwoFactorSessionExpiredEvent 双因子认证会话过期事件
+type TwoFactorSessionExpiredEvent struct {
+	*domain.BaseDomainEvent
+	SessionID string `json:"session_id"`
+	UserID    string `json:"user_id"`
+}
+
+// NewTwoFactorSessionExpiredEvent 创建双因子认证会话过期事件
+func NewTwoFactorSessionExpiredEvent(sessionID, userID string) *TwoFactorSessionExpiredEvent {
+	return &TwoFactorSessionExpiredEvent{
+		BaseDomainEvent: domain.NewBaseDomainEvent("two_factor_session.expired", sessionID, "TwoFactorSession", 1),
+		SessionID:       sessionID,
+		UserID:          userID,
+	}
+}
+
+// TwoFactorSessionExtendedEvent 双因子认证会话延长事件
+type TwoFactorSessionExtendedEvent struct {
+	*domain.BaseDomainEvent
+	SessionID    string    `json:"session_id"`
+	UserID       string    `json:"user_id"`
+	NewExpiresAt time.Time `json:"new_expires_at"`
+}
+
+// NewTwoFactorSessionExtendedEvent 创建双因子认证会话延长事件
+func NewTwoFactorSessionExtendedEvent(sessionID, userID string, newExpiresAt time.Time) *TwoFactorSessionExtendedEvent {
+	return &TwoFactorSessionExtendedEvent{
+		BaseDomainEvent: domain.NewBaseDomainEvent("two_factor_session.extended", sessionID, "TwoFactorSession", 1),
+		SessionID:       sessionID,
+		UserID:          userID,
+		NewExpiresAt:    newExpiresAt,
+	}
+}
