@@ -6,9 +6,9 @@ import (
 	"time"
 
 	"moeserver/contexts/rbac/application"
-	"moeserver/internal/infrastructure/logging"
 	"moeserver/shared/domain"
 	"moeserver/shared/infrastructure"
+	"moeserver/shared/infrastructure/logging"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -244,7 +244,7 @@ func RequestIDMiddleware() gin.HandlerFunc {
 }
 
 // LoggingMiddleware 日志中间件
-func LoggingMiddleware(logger logging.Logger) gin.HandlerFunc {
+func LoggingMiddleware(logger infrastructure.Logger) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		start := time.Now()
 		path := c.Request.URL.Path
@@ -305,7 +305,7 @@ func CORSMiddleware() gin.HandlerFunc {
 }
 
 // RecoveryMiddleware 恢复中间件
-func RecoveryMiddleware(logger logging.Logger) gin.HandlerFunc {
+func RecoveryMiddleware(logger infrastructure.Logger) gin.HandlerFunc {
 	return gin.CustomRecovery(func(c *gin.Context, recovered interface{}) {
 		requestID, _ := c.Get("request_id")
 
@@ -322,7 +322,7 @@ func RecoveryMiddleware(logger logging.Logger) gin.HandlerFunc {
 }
 
 // RateLimitMiddleware 限流中间件（简单实现）
-func RateLimitMiddleware(logger logging.Logger) gin.HandlerFunc {
+func RateLimitMiddleware(logger infrastructure.Logger) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		// 这里可以实现更复杂的限流逻辑
 		// 暂时只是记录请求

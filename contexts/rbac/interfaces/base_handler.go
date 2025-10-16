@@ -6,21 +6,22 @@ import (
 	"strconv"
 	"strings"
 
-	"moeserver/internal/infrastructure/logging"
 	"moeserver/shared/domain"
+	"moeserver/shared/infrastructure"
+	"moeserver/shared/infrastructure/logging"
 
 	"github.com/gin-gonic/gin"
 )
 
 // BaseHandler HTTP处理器基类
 type BaseHandler struct {
-	logger    logging.Logger
+	logger    infrastructure.Logger
 	formatter *ResponseFormatter
 	validator *RequestValidator
 }
 
 // NewBaseHandler 创建基础处理器
-func NewBaseHandler(logger logging.Logger) *BaseHandler {
+func NewBaseHandler(logger infrastructure.Logger) *BaseHandler {
 	return &BaseHandler{
 		logger:    logger,
 		formatter: NewResponseFormatter(),
