@@ -333,6 +333,44 @@ func (r *UserRepository) FindByIDs(ctx context.Context, ids []string) ([]*domain
 	return users, nil
 }
 
+// FindBySpecification 根据规约查找用户
+func (r *UserRepository) FindBySpecification(ctx context.Context, spec sharedDomain.Specification[*domain.User]) ([]*domain.User, error) {
+	// 获取所有用户，然后应用规约过滤
+	// 注意：这是一个简单实现，在生产环境中应该将规约转换为SQL查询以提高性能
+	allUsers, err := r.FindAll(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	var result []*domain.User
+	for _, user := range allUsers {
+		if spec.IsSatisfiedBy(user) {
+			result = append(result, user)
+		}
+	}
+
+	return result, nil
+}
+
+// CountBySpecification 根据规约统计用户数量
+func (r *UserRepository) CountBySpecification(ctx context.Context, spec sharedDomain.Specification[*domain.User]) (int64, error) {
+	// 获取所有用户，然后应用规约过滤并计数
+	// 注意：这是一个简单实现，在生产环境中应该将规约转换为SQL查询以提高性能
+	allUsers, err := r.FindAll(ctx)
+	if err != nil {
+		return 0, err
+	}
+
+	var count int64
+	for _, user := range allUsers {
+		if spec.IsSatisfiedBy(user) {
+			count++
+		}
+	}
+
+	return count, nil
+}
+
 // domainToModel 将领域对象转换为数据模型
 func (r *UserRepository) domainToModel(user *domain.User) *UserModel {
 	model := &UserModel{

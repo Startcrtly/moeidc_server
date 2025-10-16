@@ -47,7 +47,7 @@ func (r *TokenBlacklistRepository) AddToBlacklist(ctx context.Context, tokenHash
 	key := r.getBlacklistKey(tokenHash)
 
 	// 存储到缓存中
-	if err := r.cache.Set(key, blacklistEntry, ttl); err != nil {
+	if err := r.cache.Set(ctx, key, blacklistEntry, ttl); err != nil {
 		return fmt.Errorf("failed to add token to blacklist: %w", err)
 	}
 
@@ -63,7 +63,7 @@ func (r *TokenBlacklistRepository) IsBlacklisted(ctx context.Context, tokenHash 
 	key := r.getBlacklistKey(tokenHash)
 
 	// 检查缓存中是否存在
-	exists, err := r.cache.Exists(key)
+	exists, err := r.cache.Exists(ctx, key)
 	if err != nil {
 		return false, fmt.Errorf("failed to check token blacklist: %w", err)
 	}
@@ -87,7 +87,7 @@ func (r *TokenBlacklistRepository) GetBlacklistEntry(ctx context.Context, tokenH
 	key := r.getBlacklistKey(tokenHash)
 
 	// 从缓存中获取
-	value, err := r.cache.Get(key)
+	value, err := r.cache.Get(ctx, key)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get blacklist entry: %w", err)
 	}
@@ -109,7 +109,7 @@ func (r *TokenBlacklistRepository) RemoveFromBlacklist(ctx context.Context, toke
 
 	key := r.getBlacklistKey(tokenHash)
 
-	if err := r.cache.Delete(key); err != nil {
+	if err := r.cache.Delete(ctx, key); err != nil {
 		return fmt.Errorf("failed to remove token from blacklist: %w", err)
 	}
 

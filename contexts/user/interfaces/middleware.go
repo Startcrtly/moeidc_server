@@ -1,9 +1,8 @@
 package interfaces
 
 import (
+	"moeserver/internal/infrastructure/logging"
 	"time"
-
-	"moeserver/shared/infrastructure"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -23,7 +22,7 @@ func RequestIDMiddleware() gin.HandlerFunc {
 }
 
 // LoggingMiddleware 日志中间件
-func LoggingMiddleware(logger infrastructure.Logger) gin.HandlerFunc {
+func LoggingMiddleware(logger logging.Logger) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		start := time.Now()
 		path := c.Request.URL.Path
@@ -84,16 +83,16 @@ func CORSMiddleware() gin.HandlerFunc {
 }
 
 // RecoveryMiddleware 恢复中间件
-func RecoveryMiddleware(logger infrastructure.Logger) gin.HandlerFunc {
+func RecoveryMiddleware(logger logging.Logger) gin.HandlerFunc {
 	return gin.CustomRecovery(func(c *gin.Context, recovered interface{}) {
 		requestID, _ := c.Get("request_id")
 
 		logger.Error("Panic recovered",
-			infrastructure.NewField("error", recovered),
-			infrastructure.NewField("path", c.Request.URL.Path),
-			infrastructure.NewField("method", c.Request.Method),
-			infrastructure.NewField("ip", c.ClientIP()),
-			infrastructure.NewField("request_id", requestID))
+			logging.NewField("error", recovered),
+			logging.NewField("path", c.Request.URL.Path),
+			logging.NewField("method", c.Request.Method),
+			logging.NewField("ip", c.ClientIP()),
+			logging.NewField("request_id", requestID))
 
 		formatter := NewResponseFormatter()
 		formatter.InternalError(c, gin.Error{
@@ -104,10 +103,10 @@ func RecoveryMiddleware(logger infrastructure.Logger) gin.HandlerFunc {
 }
 
 // convertMapToFields 将map转换为Field切片
-func convertMapToFields(m map[string]interface{}) []infrastructure.Field {
-	fields := make([]infrastructure.Field, 0, len(m))
+func convertMapToFields(m map[string]interface{}) []logging.Field {
+	fields := make([]logging.Field, 0, len(m))
 	for k, v := range m {
-		fields = append(fields, infrastructure.NewField(k, v))
+		fields = append(fields, logging.NewField(k, v))
 	}
 	return fields
 }

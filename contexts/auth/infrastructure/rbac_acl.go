@@ -40,7 +40,7 @@ func (acl *AuthToRBACACL) GetUserPermissionsForAuth(ctx context.Context, userID 
 
 	// 首先尝试从本地缓存获取
 	cacheKey := fmt.Sprintf("auth:user_permissions:%s", userID)
-	if cached, err := acl.cache.Get(cacheKey); err == nil {
+	if cached, err := acl.cache.Get(ctx, cacheKey); err == nil {
 		if permissions, ok := cached.(*UserPermissionsForAuth); ok {
 			acl.logger.Debug("User permissions cache hit",
 				aclInfra.NewField("user_id", userID),
@@ -62,7 +62,7 @@ func (acl *AuthToRBACACL) GetUserPermissionsForAuth(ctx context.Context, userID 
 	}
 
 	// 缓存结果
-	if err := acl.cache.Set(cacheKey, permissions, 10*time.Minute); err != nil {
+	if err := acl.cache.Set(ctx, cacheKey, permissions, 10*time.Minute); err != nil {
 		acl.logger.Error("Failed to cache user permissions",
 			aclInfra.NewField("user_id", userID),
 			aclInfra.NewField("error", err.Error()),
@@ -88,7 +88,7 @@ func (acl *AuthToRBACACL) ValidateUserPermission(ctx context.Context, userID, pe
 
 	// 首先尝试从本地缓存获取验证结果
 	cacheKey := fmt.Sprintf("auth:permission_validation:%s:%s", userID, permission)
-	if cached, err := acl.cache.Get(cacheKey); err == nil {
+	if cached, err := acl.cache.Get(ctx, cacheKey); err == nil {
 		if result, ok := cached.(*PermissionValidationResult); ok {
 			acl.logger.Debug("Permission validation cache hit",
 				aclInfra.NewField("user_id", userID),
@@ -112,7 +112,7 @@ func (acl *AuthToRBACACL) ValidateUserPermission(ctx context.Context, userID, pe
 	}
 
 	// 缓存验证结果（较短的TTL，因为权限验证结果可能变化）
-	if err := acl.cache.Set(cacheKey, result, 5*time.Minute); err != nil {
+	if err := acl.cache.Set(ctx, cacheKey, result, 5*time.Minute); err != nil {
 		acl.logger.Error("Failed to cache permission validation result",
 			aclInfra.NewField("user_id", userID),
 			aclInfra.NewField("permission", permission),
@@ -144,7 +144,7 @@ func (acl *AuthToRBACACL) BatchGetUserPermissions(ctx context.Context, userIDs [
 	// 首先尝试从缓存获取
 	for _, userID := range userIDs {
 		cacheKey := fmt.Sprintf("auth:user_permissions:%s", userID)
-		if cached, err := acl.cache.Get(cacheKey); err == nil {
+		if cached, err := acl.cache.Get(ctx, cacheKey); err == nil {
 			if permissions, ok := cached.(*UserPermissionsForAuth); ok {
 				permissions.CacheHit = true
 				result[userID] = permissions
@@ -180,7 +180,7 @@ func (acl *AuthToRBACACL) BatchGetUserPermissions(ctx context.Context, userIDs [
 			// 异步缓存结果
 			go func(uid string, perms *UserPermissionsForAuth) {
 				cacheKey := fmt.Sprintf("auth:user_permissions:%s", uid)
-				if err := acl.cache.Set(cacheKey, perms, 10*time.Minute); err != nil {
+				if err := acl.cache.Set(ctx, cacheKey, perms, 10*time.Minute); err != nil {
 					acl.logger.Error("Failed to cache user permissions",
 						aclInfra.NewField("user_id", uid),
 						aclInfra.NewField("error", err.Error()),
@@ -207,7 +207,7 @@ func (acl *AuthToRBACACL) InvalidateUserPermissionCache(ctx context.Context, use
 
 	// 清除本地缓存
 	cacheKey := fmt.Sprintf("auth:user_permissions:%s", userID)
-	if err := acl.cache.Delete(cacheKey); err != nil {
+	if err := acl.cache.Delete(ctx, cacheKey); err != nil {
 		acl.logger.Error("Failed to delete user permissions from local cache",
 			aclInfra.NewField("user_id", userID),
 			aclInfra.NewField("cache_key", cacheKey),

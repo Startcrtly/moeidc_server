@@ -3,8 +3,8 @@ package interfaces
 import (
 	"moeserver/contexts/user/application"
 	"moeserver/contexts/user/application/dto"
+	"moeserver/internal/infrastructure/logging"
 	"moeserver/shared/domain"
-	"moeserver/shared/infrastructure"
 
 	"github.com/gin-gonic/gin"
 )
@@ -17,7 +17,7 @@ type UserHandler struct {
 
 // NewUserHandler 创建用户处理器
 func NewUserHandler(
-	logger infrastructure.Logger,
+	logger logging.Logger,
 	userService application.UserApplicationService,
 ) *UserHandler {
 	return &UserHandler{

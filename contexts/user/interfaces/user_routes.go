@@ -2,20 +2,20 @@ package interfaces
 
 import (
 	"moeserver/contexts/user/application"
-	"moeserver/shared/infrastructure"
+	"moeserver/internal/infrastructure/logging"
 
 	"github.com/gin-gonic/gin"
 )
 
 // UserRoutes 用户路由
 type UserRoutes struct {
-	logger      infrastructure.Logger
+	logger      logging.Logger
 	userHandler *UserHandler
 }
 
 // NewUserRoutes 创建用户路由
 func NewUserRoutes(
-	logger infrastructure.Logger,
+	logger logging.Logger,
 	userService application.UserApplicationService,
 ) *UserRoutes {
 	return &UserRoutes{
@@ -51,6 +51,6 @@ func (r *UserRoutes) RegisterRoutes(router *gin.RouterGroup) {
 	}
 
 	r.logger.Info("User routes registered successfully",
-		infrastructure.NewField("routes_count", 9),
-		infrastructure.NewField("base_path", "/users"))
+		logging.NewField("routes_count", 9),
+		logging.NewField("base_path", "/users"))
 }

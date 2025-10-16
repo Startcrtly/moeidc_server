@@ -1,6 +1,7 @@
 package infrastructure
 
 import (
+	"context"
 	"time"
 )
 
@@ -28,9 +29,10 @@ type ApplicationService interface {
 
 // Cache 缓存接口
 type Cache interface {
-	Get(key string) (interface{}, error)
-	Set(key string, value interface{}, ttl time.Duration) error
-	Delete(key string) error
-	Exists(key string) (bool, error)
-	Clear() error
+	Get(ctx context.Context, key string) (interface{}, error)
+	Set(ctx context.Context, key string, value interface{}, ttl time.Duration) error
+	Delete(ctx context.Context, key string) error
+	Exists(ctx context.Context, key string) (bool, error)
+	Keys(ctx context.Context, pattern string) ([]string, error)
+	Clear(ctx context.Context) error
 }

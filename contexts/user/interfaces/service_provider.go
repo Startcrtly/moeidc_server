@@ -2,21 +2,21 @@ package interfaces
 
 import (
 	"moeserver/contexts/user/application"
-	"moeserver/shared/infrastructure"
+	"moeserver/internal/infrastructure/logging"
 
 	"github.com/gin-gonic/gin"
 )
 
 // UserInterfaceServiceProvider 用户接口层服务提供者
 type UserInterfaceServiceProvider struct {
-	logger      infrastructure.Logger
+	logger      logging.Logger
 	userService application.UserApplicationService
 	userRoutes  *UserRoutes
 }
 
 // NewUserInterfaceServiceProvider 创建用户接口层服务提供者
 func NewUserInterfaceServiceProvider(
-	logger infrastructure.Logger,
+	logger logging.Logger,
 	userService application.UserApplicationService,
 ) *UserInterfaceServiceProvider {
 	return &UserInterfaceServiceProvider{
@@ -29,9 +29,9 @@ func NewUserInterfaceServiceProvider(
 // RegisterRoutes 注册路由到路由组
 func (p *UserInterfaceServiceProvider) RegisterRoutes(router *gin.RouterGroup) {
 	p.userRoutes.RegisterRoutes(router)
-	
+
 	p.logger.Info("User interface layer initialized successfully",
-		infrastructure.NewField("component", "UserInterfaceServiceProvider"))
+		logging.NewField("component", "UserInterfaceServiceProvider"))
 }
 
 // GetUserHandler 获取用户处理器（用于测试或其他用途）

@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"moeserver/contexts/user/domain"
+	"moeserver/internal/infrastructure/container"
 	"moeserver/shared/infrastructure"
 
 	"gorm.io/gorm"
@@ -11,18 +12,18 @@ import (
 
 // UserServiceProvider User上下文服务提供者
 type UserServiceProvider struct {
-	*infrastructure.BaseServiceProvider
+	*container.BaseServiceProvider
 }
 
 // NewUserServiceProvider 创建User服务提供者
 func NewUserServiceProvider() *UserServiceProvider {
 	return &UserServiceProvider{
-		BaseServiceProvider: infrastructure.NewBaseServiceProvider("user", "User context service provider"),
+		BaseServiceProvider: container.NewBaseServiceProvider("user", "User context service provider"),
 	}
 }
 
 // Register 注册User上下文相关服务
-func (p *UserServiceProvider) Register(c infrastructure.Container) error {
+func (p *UserServiceProvider) Register(c container.Container) error {
 	// 注册User仓储
 	err := c.RegisterSingleton("user.user_repository", func(db *gorm.DB, cache infrastructure.Cache) domain.UserRepository {
 		return NewUserRepository(db, cache)
@@ -67,7 +68,7 @@ func (p *UserServiceProvider) Register(c infrastructure.Container) error {
 }
 
 // Boot 启动User上下文服务
-func (p *UserServiceProvider) Boot(c infrastructure.Container) error {
+func (p *UserServiceProvider) Boot(c container.Container) error {
 	// 这里可以添加启动时的初始化逻辑
 	// 例如：验证用户数据完整性、初始化默认用户等
 	return nil

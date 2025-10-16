@@ -38,7 +38,7 @@ const (
 func (r *PermissionCacheRepository) GetUserPermissions(ctx context.Context, userID string) ([]string, error) {
 	key := userPermissionPrefix + userID
 
-	value, err := r.cache.Get(key)
+	value, err := r.cache.Get(ctx, key)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get user permissions from cache: %w", err)
 	}
@@ -84,7 +84,7 @@ func (r *PermissionCacheRepository) SetUserPermissions(ctx context.Context, user
 		return fmt.Errorf("failed to marshal user permissions: %w", err)
 	}
 
-	if err := r.cache.Set(key, string(data), ttl); err != nil {
+	if err := r.cache.Set(ctx, key, string(data), ttl); err != nil {
 		return fmt.Errorf("failed to set user permissions cache: %w", err)
 	}
 
@@ -95,7 +95,7 @@ func (r *PermissionCacheRepository) SetUserPermissions(ctx context.Context, user
 func (r *PermissionCacheRepository) InvalidateUserPermissions(ctx context.Context, userID string) error {
 	key := userPermissionPrefix + userID
 
-	if err := r.cache.Delete(key); err != nil {
+	if err := r.cache.Delete(ctx, key); err != nil {
 		return fmt.Errorf("failed to invalidate user permissions cache: %w", err)
 	}
 
@@ -106,7 +106,7 @@ func (r *PermissionCacheRepository) InvalidateUserPermissions(ctx context.Contex
 func (r *PermissionCacheRepository) GetRolePermissions(ctx context.Context, roleID string) ([]string, error) {
 	key := rolePermissionPrefix + roleID
 
-	value, err := r.cache.Get(key)
+	value, err := r.cache.Get(ctx, key)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get role permissions from cache: %w", err)
 	}
@@ -152,7 +152,7 @@ func (r *PermissionCacheRepository) SetRolePermissions(ctx context.Context, role
 		return fmt.Errorf("failed to marshal role permissions: %w", err)
 	}
 
-	if err := r.cache.Set(key, string(data), ttl); err != nil {
+	if err := r.cache.Set(ctx, key, string(data), ttl); err != nil {
 		return fmt.Errorf("failed to set role permissions cache: %w", err)
 	}
 
@@ -163,7 +163,7 @@ func (r *PermissionCacheRepository) SetRolePermissions(ctx context.Context, role
 func (r *PermissionCacheRepository) InvalidateRolePermissions(ctx context.Context, roleID string) error {
 	key := rolePermissionPrefix + roleID
 
-	if err := r.cache.Delete(key); err != nil {
+	if err := r.cache.Delete(ctx, key); err != nil {
 		return fmt.Errorf("failed to invalidate role permissions cache: %w", err)
 	}
 
@@ -200,7 +200,7 @@ func (r *PermissionCacheRepository) AddTokenToBlacklist(ctx context.Context, tok
 	key := tokenBlacklistPrefix + fmt.Sprintf("%x", hash)
 
 	// 存储一个简单的标记值
-	if err := r.cache.Set(key, "blacklisted", expiration); err != nil {
+	if err := r.cache.Set(ctx, key, "blacklisted", expiration); err != nil {
 		return fmt.Errorf("failed to add token to blacklist: %w", err)
 	}
 
@@ -213,7 +213,7 @@ func (r *PermissionCacheRepository) IsTokenBlacklisted(ctx context.Context, toke
 	hash := sha256.Sum256([]byte(tokenString))
 	key := tokenBlacklistPrefix + fmt.Sprintf("%x", hash)
 
-	exists, err := r.cache.Exists(key)
+	exists, err := r.cache.Exists(ctx, key)
 	if err != nil {
 		return false, fmt.Errorf("failed to check token blacklist: %w", err)
 	}

@@ -3,8 +3,7 @@ package infrastructure
 import (
 	"context"
 	"fmt"
-
-	"moeserver/shared/infrastructure"
+	"moeserver/internal/infrastructure/persistence"
 
 	"gorm.io/gorm"
 )
@@ -30,7 +29,7 @@ func (m *UserMigration) Description() string {
 }
 
 // Up 执行向上迁移
-func (m *UserMigration) Up(ctx context.Context, db infrastructure.Database) error {
+func (m *UserMigration) Up(ctx context.Context, db persistence.Database) error {
 	// 创建用户表
 	if err := m.db.WithContext(ctx).AutoMigrate(&UserModel{}); err != nil {
 		return fmt.Errorf("failed to create users table: %w", err)
@@ -45,7 +44,7 @@ func (m *UserMigration) Up(ctx context.Context, db infrastructure.Database) erro
 }
 
 // Down 执行向下迁移
-func (m *UserMigration) Down(ctx context.Context, db infrastructure.Database) error {
+func (m *UserMigration) Down(ctx context.Context, db persistence.Database) error {
 	// 删除用户表
 	if err := m.db.WithContext(ctx).Migrator().DropTable(&UserModel{}); err != nil {
 		return fmt.Errorf("failed to drop users table: %w", err)
