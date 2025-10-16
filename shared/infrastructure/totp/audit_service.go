@@ -117,7 +117,7 @@ func (s *AuditService) IsUserLocked(ctx context.Context, userID string, maxAttem
 // GetSecuritySummary 获取安全摘要
 func (s *AuditService) GetSecuritySummary(ctx context.Context, userID string, days int) (*SecuritySummary, error) {
 	since := time.Now().AddDate(0, 0, -days)
-	
+
 	logs, err := s.repository.GetValidationLogs(ctx, userID, 1000) // 获取更多日志用于分析
 	if err != nil {
 		return nil, err
@@ -136,7 +136,7 @@ func (s *AuditService) GetSecuritySummary(ctx context.Context, userID string, da
 		}
 
 		summary.TotalAttempts++
-		
+
 		if log.Success {
 			summary.SuccessfulAttempts++
 		} else {
@@ -167,19 +167,169 @@ func (s *AuditService) GetSecuritySummary(ctx context.Context, userID string, da
 	return summary, nil
 }
 
+// DetectSuspiciousActivity 检测可疑活动
+func (s *AuditService) DetectSuspiciousActivity(ctx context.Context, userID string) (*SuspiciousActivityReport, error) {
+	report := &SuspiciousActivityReport{
+		UserID:    userID,
+		Timestamp: time.Now(),
+		Alerts:    make([]SecurityAlert, 0),
+	}
+
+	// 检查最近24小时的可疑活动
+	suspiciousLogs, err := s.repository.GetSuspiciousActivities(ctx, userID, 24)
+	if err != nil {
+		return nil, err
+	}
+
+	// 分析失败模式
+	if len(suspiciousLogs) > 10 {
+		report.Alerts = append(report.Alerts, SecurityAlert{
+			Type:        "HIGH_FAILURE_RATE",
+			Severity:    "HIGH",
+			Description: fmt.Sprintf("User has %d failed authentication attempts in the last 24 hours", len(suspiciousLogs)),
+			Timestamp:   time.Now(),
+		})
+	}
+
+	// 检查来自多个IP的尝试
+	ipMap := make(map[string]int)
+	for _, log := range suspiciousLogs {
+		if log.ClientIP != "" {
+			ipMap[log.ClientIP]++
+		}
+	}
+
+	if len(ipMap) > 5 {
+		report.Alerts = append(report.Alerts, SecurityAlert{
+			Type:        "MULTIPLE_IP_ATTEMPTS",
+			Severity:    "MEDIUM",
+			Description: fmt.Sprintf("Failed attempts from %d different IP addresses", len(ipMap)),
+			Timestamp:   time.Now(),
+		})
+	}
+
+	// 检查短时间内的大量尝试
+	recentFailures, err := s.repository.GetFailedValidationCount(ctx, userID, time.Now().Add(-time.Hour).Unix())
+	if err == nil && recentFailures > 20 {
+		report.Alerts = append(report.Alerts, SecurityAlert{
+			Type:        "BRUTE_FORCE_ATTEMPT",
+			Severity:    "CRITICAL",
+			Description: fmt.Sprintf("%d failed attempts in the last hour", recentFailures),
+			Timestamp:   time.Now(),
+		})
+	}
+
+	report.RiskScore = s.calculateRiskScore(report.Alerts)
+	return report, nil
+}
+
+// AnalyzeIPBehavior 分析IP行为
+func (s *AuditService) AnalyzeIPBehavior(ctx context.Context, clientIP string) (*IPBehaviorAnalysis, error) {
+	analysis := &IPBehaviorAnalysis{
+		ClientIP:  clientIP,
+		Timestamp: time.Now(),
+	}
+
+	// 获取最近24小时的活动
+	logs, err := s.repository.GetValidationsByIP(ctx, clientIP, 24)
+	if err != nil {
+		return nil, err
+	}
+
+	analysis.TotalAttempts = len(logs)
+
+	userMap := make(map[string]int)
+	for _, log := range logs {
+		if log.Success {
+			analysis.SuccessfulAttempts++
+		} else {
+			analysis.FailedAttempts++
+		}
+		userMap[log.UserID]++
+	}
+
+	analysis.AffectedUsers = len(userMap)
+
+	if analysis.TotalAttempts > 0 {
+		analysis.SuccessRate = float64(analysis.SuccessfulAttempts) / float64(analysis.TotalAttempts) * 100
+	}
+
+	// 计算风险评分
+	if analysis.FailedAttempts > 50 {
+		analysis.RiskLevel = "HIGH"
+	} else if analysis.FailedAttempts > 20 {
+		analysis.RiskLevel = "MEDIUM"
+	} else {
+		analysis.RiskLevel = "LOW"
+	}
+
+	return analysis, nil
+}
+
+// calculateRiskScore 计算风险评分
+func (s *AuditService) calculateRiskScore(alerts []SecurityAlert) int {
+	score := 0
+	for _, alert := range alerts {
+		switch alert.Severity {
+		case "CRITICAL":
+			score += 50
+		case "HIGH":
+			score += 30
+		case "MEDIUM":
+			score += 15
+		case "LOW":
+			score += 5
+		}
+	}
+
+	if score > 100 {
+		score = 100
+	}
+
+	return score
+}
+
+// SuspiciousActivityReport 可疑活动报告
+type SuspiciousActivityReport struct {
+	UserID    string          `json:"user_id"`
+	Timestamp time.Time       `json:"timestamp"`
+	Alerts    []SecurityAlert `json:"alerts"`
+	RiskScore int             `json:"risk_score"`
+}
+
+// SecurityAlert 安全警报
+type SecurityAlert struct {
+	Type        string    `json:"type"`
+	Severity    string    `json:"severity"`
+	Description string    `json:"description"`
+	Timestamp   time.Time `json:"timestamp"`
+}
+
+// IPBehaviorAnalysis IP行为分析
+type IPBehaviorAnalysis struct {
+	ClientIP           string    `json:"client_ip"`
+	Timestamp          time.Time `json:"timestamp"`
+	TotalAttempts      int       `json:"total_attempts"`
+	SuccessfulAttempts int       `json:"successful_attempts"`
+	FailedAttempts     int       `json:"failed_attempts"`
+	AffectedUsers      int       `json:"affected_users"`
+	SuccessRate        float64   `json:"success_rate"`
+	RiskLevel          string    `json:"risk_level"`
+}
+
 // SecuritySummary 安全摘要
 type SecuritySummary struct {
-	UserID                string            `json:"user_id"`
-	Period                string            `json:"period"`
-	StartDate             time.Time         `json:"start_date"`
-	EndDate               time.Time         `json:"end_date"`
-	TotalAttempts         int               `json:"total_attempts"`
-	SuccessfulAttempts    int               `json:"successful_attempts"`
-	FailedAttempts        int               `json:"failed_attempts"`
-	TOTPAttempts          int               `json:"totp_attempts"`
-	RecoveryCodeAttempts  int               `json:"recovery_code_attempts"`
-	SuccessRate           float64           `json:"success_rate"`
-	UniqueIPs             map[string]int    `json:"unique_ips"`
+	UserID               string         `json:"user_id"`
+	Period               string         `json:"period"`
+	StartDate            time.Time      `json:"start_date"`
+	EndDate              time.Time      `json:"end_date"`
+	TotalAttempts        int            `json:"total_attempts"`
+	SuccessfulAttempts   int            `json:"successful_attempts"`
+	FailedAttempts       int            `json:"failed_attempts"`
+	TOTPAttempts         int            `json:"totp_attempts"`
+	RecoveryCodeAttempts int            `json:"recovery_code_attempts"`
+	SuccessRate          float64        `json:"success_rate"`
+	UniqueIPs            map[string]int `json:"unique_ips"`
 }
 
 // AuditEvent 审计事件接口
@@ -199,9 +349,9 @@ type TOTPEnabledEvent struct {
 	UserAgent string    `json:"user_agent"`
 }
 
-func (e *TOTPEnabledEvent) GetUserID() string { return e.UserID }
-func (e *TOTPEnabledEvent) GetEventType() string { return "totp_enabled" }
-func (e *TOTPEnabledEvent) GetTimestamp() time.Time { return e.Timestamp }
+func (e *TOTPEnabledEvent) GetUserID() string               { return e.UserID }
+func (e *TOTPEnabledEvent) GetEventType() string            { return "totp_enabled" }
+func (e *TOTPEnabledEvent) GetTimestamp() time.Time         { return e.Timestamp }
 func (e *TOTPEnabledEvent) GetClientInfo() (string, string) { return e.ClientIP, e.UserAgent }
 func (e *TOTPEnabledEvent) GetDetails() map[string]interface{} {
 	return map[string]interface{}{
@@ -217,9 +367,9 @@ type TOTPDisabledEvent struct {
 	UserAgent string    `json:"user_agent"`
 }
 
-func (e *TOTPDisabledEvent) GetUserID() string { return e.UserID }
-func (e *TOTPDisabledEvent) GetEventType() string { return "totp_disabled" }
-func (e *TOTPDisabledEvent) GetTimestamp() time.Time { return e.Timestamp }
+func (e *TOTPDisabledEvent) GetUserID() string               { return e.UserID }
+func (e *TOTPDisabledEvent) GetEventType() string            { return "totp_disabled" }
+func (e *TOTPDisabledEvent) GetTimestamp() time.Time         { return e.Timestamp }
 func (e *TOTPDisabledEvent) GetClientInfo() (string, string) { return e.ClientIP, e.UserAgent }
 func (e *TOTPDisabledEvent) GetDetails() map[string]interface{} {
 	return map[string]interface{}{
@@ -238,9 +388,9 @@ type TOTPValidationEvent struct {
 	ErrorReason    string    `json:"error_reason,omitempty"`
 }
 
-func (e *TOTPValidationEvent) GetUserID() string { return e.UserID }
-func (e *TOTPValidationEvent) GetEventType() string { return "totp_validation" }
-func (e *TOTPValidationEvent) GetTimestamp() time.Time { return e.Timestamp }
+func (e *TOTPValidationEvent) GetUserID() string               { return e.UserID }
+func (e *TOTPValidationEvent) GetEventType() string            { return "totp_validation" }
+func (e *TOTPValidationEvent) GetTimestamp() time.Time         { return e.Timestamp }
 func (e *TOTPValidationEvent) GetClientInfo() (string, string) { return e.ClientIP, e.UserAgent }
 func (e *TOTPValidationEvent) GetDetails() map[string]interface{} {
 	details := map[string]interface{}{
@@ -256,7 +406,7 @@ func (e *TOTPValidationEvent) GetDetails() map[string]interface{} {
 // LogAuditEvent 记录审计事件
 func (s *AuditService) LogAuditEvent(ctx context.Context, event AuditEvent) error {
 	clientIP, userAgent := event.GetClientInfo()
-	
+
 	log := &TOTPValidationLog{
 		UserID:         event.GetUserID(),
 		ValidationType: event.GetEventType(),

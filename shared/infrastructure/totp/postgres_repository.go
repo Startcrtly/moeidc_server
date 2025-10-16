@@ -490,6 +490,151 @@ func (r *PostgresTOTPRepository) GetValidationStatsByUser(ctx context.Context, u
 	return &stats, nil
 }
 
+// GetSuspiciousActivities 获取可疑活动
+func (r *PostgresTOTPRepository) GetSuspiciousActivities(ctx context.Context, userID string, hours int) ([]TOTPValidationLog, error) {
+	if userID == "" {
+		return nil, fmt.Errorf("userID cannot be empty")
+	}
+
+	since := time.Now().Add(-time.Duration(hours) * time.Hour)
+
+	var logs []TOTPValidationLog
+	result := r.db.WithContext(ctx).
+		Where("user_id = ? AND success = false AND created_at >= ?", userID, since).
+		Order("created_at DESC").
+		Find(&logs)
+
+	if result.Error != nil {
+		return nil, fmt.Errorf("failed to get suspicious activities: %w", result.Error)
+	}
+
+	return logs, nil
+}
+
+// GetValidationsByIP 根据IP地址获取验证记录
+func (r *PostgresTOTPRepository) GetValidationsByIP(ctx context.Context, clientIP string, hours int) ([]TOTPValidationLog, error) {
+	if clientIP == "" {
+		return nil, fmt.Errorf("clientIP cannot be empty")
+	}
+
+	since := time.Now().Add(-time.Duration(hours) * time.Hour)
+
+	var logs []TOTPValidationLog
+	result := r.db.WithContext(ctx).
+		Where("client_ip = ? AND created_at >= ?", clientIP, since).
+		Order("created_at DESC").
+		Find(&logs)
+
+	if result.Error != nil {
+		return nil, fmt.Errorf("failed to get validations by IP: %w", result.Error)
+	}
+
+	return logs, nil
+}
+
+// GetFailedAttemptsFromIP 获取来自特定IP的失败尝试
+func (r *PostgresTOTPRepository) GetFailedAttemptsFromIP(ctx context.Context, clientIP string, minutes int) (int, error) {
+	if clientIP == "" {
+		return 0, fmt.Errorf("clientIP cannot be empty")
+	}
+
+	since := time.Now().Add(-time.Duration(minutes) * time.Minute)
+
+	var count int64
+	result := r.db.WithContext(ctx).Model(&TOTPValidationLog{}).
+		Where("client_ip = ? AND success = false AND created_at >= ?", clientIP, since).
+		Count(&count)
+
+	if result.Error != nil {
+		return 0, fmt.Errorf("failed to count failed attempts from IP: %w", result.Error)
+	}
+
+	return int(count), nil
+}
+
+// GetTopFailedIPs 获取失败次数最多的IP地址
+func (r *PostgresTOTPRepository) GetTopFailedIPs(ctx context.Context, hours int, limit int) ([]IPFailureStats, error) {
+	since := time.Now().Add(-time.Duration(hours) * time.Hour)
+
+	if limit <= 0 {
+		limit = 10
+	}
+
+	var stats []IPFailureStats
+	result := r.db.WithContext(ctx).
+		Model(&TOTPValidationLog{}).
+		Select("client_ip, COUNT(*) as failure_count, COUNT(DISTINCT user_id) as affected_users").
+		Where("success = false AND created_at >= ? AND client_ip IS NOT NULL AND client_ip != ''", since).
+		Group("client_ip").
+		Having("COUNT(*) > 1").
+		Order("failure_count DESC").
+		Limit(limit).
+		Scan(&stats)
+
+	if result.Error != nil {
+		return nil, fmt.Errorf("failed to get top failed IPs: %w", result.Error)
+	}
+
+	return stats, nil
+}
+
+// GetUserAgentStats 获取User-Agent统计
+func (r *PostgresTOTPRepository) GetUserAgentStats(ctx context.Context, userID string, days int) ([]UserAgentStats, error) {
+	if userID == "" {
+		return nil, fmt.Errorf("userID cannot be empty")
+	}
+
+	startDate := time.Now().AddDate(0, 0, -days)
+
+	var stats []UserAgentStats
+	result := r.db.WithContext(ctx).
+		Model(&TOTPValidationLog{}).
+		Select("user_agent, COUNT(*) as usage_count, COUNT(CASE WHEN success = true THEN 1 END) as success_count").
+		Where("user_id = ? AND created_at >= ? AND user_agent IS NOT NULL AND user_agent != ''", userID, startDate).
+		Group("user_agent").
+		Order("usage_count DESC").
+		Scan(&stats)
+
+	if result.Error != nil {
+		return nil, fmt.Errorf("failed to get user agent stats: %w", result.Error)
+	}
+
+	return stats, nil
+}
+
+// CleanupOldLogs 清理旧的审计日志
+func (r *PostgresTOTPRepository) CleanupOldLogs(ctx context.Context, retentionDays int) (int64, error) {
+	if retentionDays <= 0 {
+		return 0, fmt.Errorf("retentionDays must be positive")
+	}
+
+	cutoffDate := time.Now().AddDate(0, 0, -retentionDays)
+
+	result := r.db.WithContext(ctx).
+		Where("created_at < ?", cutoffDate).
+		Delete(&TOTPValidationLog{})
+
+	if result.Error != nil {
+		return 0, fmt.Errorf("failed to cleanup old logs: %w", result.Error)
+	}
+
+	return result.RowsAffected, nil
+}
+
+// IPFailureStats IP失败统计
+type IPFailureStats struct {
+	ClientIP      string `json:"client_ip"`
+	FailureCount  int64  `json:"failure_count"`
+	AffectedUsers int64  `json:"affected_users"`
+}
+
+// UserAgentStats User-Agent统计
+type UserAgentStats struct {
+	UserAgent    string `json:"user_agent"`
+	UsageCount   int64  `json:"usage_count"`
+	SuccessCount int64  `json:"success_count"`
+}
+
 // GetRecentFailedAttempts 获取最近的失败尝试
 func (r *PostgresTOTPRepository) GetRecentFailedAttempts(ctx context.Context, userID string, minutes int) ([]TOTPValidationLog, error) {
 	if userID == "" {
