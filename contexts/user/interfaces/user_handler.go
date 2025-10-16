@@ -3,8 +3,8 @@ package interfaces
 import (
 	"moeserver/contexts/user/application"
 	"moeserver/contexts/user/application/dto"
-	"moeserver/internal/infrastructure/logging"
 	"moeserver/shared/domain"
+	"moeserver/shared/infrastructure/logging"
 
 	"github.com/gin-gonic/gin"
 )

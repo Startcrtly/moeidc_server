@@ -2,7 +2,7 @@ package interfaces
 
 import (
 	"moeserver/contexts/user/application"
-	"moeserver/internal/infrastructure/logging"
+	"moeserver/shared/infrastructure/logging"
 
 	"github.com/gin-gonic/gin"
 )

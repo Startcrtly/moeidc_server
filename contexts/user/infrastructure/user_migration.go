@@ -3,7 +3,7 @@ package infrastructure
 import (
 	"context"
 	"fmt"
-	"moeserver/internal/infrastructure/persistence"
+	"moeserver/shared/infrastructure/persistence"
 
 	"gorm.io/gorm"
 )

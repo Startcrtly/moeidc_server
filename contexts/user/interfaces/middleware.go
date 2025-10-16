@@ -1,7 +1,7 @@
 package interfaces
 
 import (
-	"moeserver/internal/infrastructure/logging"
+	"moeserver/shared/infrastructure/logging"
 	"time"
 
 	"github.com/gin-gonic/gin"
