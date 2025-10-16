@@ -515,7 +515,10 @@ func (s *AuthService) createTwoFactorSession(ctx context.Context, userID, userna
 	// 生成会话ID
 	sessionID, err := s.generateSessionID()
 	if err != nil {
-		s.uow.Rollback(ctx)
+		err := s.uow.Rollback(ctx)
+		if err != nil {
+			return nil, err
+		}
 		return nil, shareddomain.NewInfrastructureError("会话服务暂时不可用")
 	}
 
@@ -540,13 +543,19 @@ func (s *AuthService) createTwoFactorSession(ctx context.Context, userID, userna
 		15*time.Minute,
 	)
 	if err != nil {
-		s.uow.Rollback(ctx)
+		err := s.uow.Rollback(ctx)
+		if err != nil {
+			return nil, err
+		}
 		return nil, shareddomain.NewValidationError(fmt.Sprintf("双因子认证会话创建失败: %v", err))
 	}
 
 	// 保存双因子认证会话
 	if err := s.twoFactorSessionRepo.Save(ctx, twoFactorSession); err != nil {
-		s.uow.Rollback(ctx)
+		err := s.uow.Rollback(ctx)
+		if err != nil {
+			return nil, err
+		}
 		return nil, shareddomain.NewInfrastructureError("双因子认证会话存储服务暂时不可用")
 	}
 
@@ -593,7 +602,10 @@ func (s *AuthService) CompleteTwoFactorAuth(ctx context.Context, request *TwoFac
 
 	defer func() {
 		if r := recover(); r != nil {
-			s.uow.Rollback(ctx)
+			err := s.uow.Rollback(ctx)
+			if err != nil {
+				return
+			}
 			panic(r)
 		}
 	}()
@@ -601,13 +613,19 @@ func (s *AuthService) CompleteTwoFactorAuth(ctx context.Context, request *TwoFac
 	// 查找双因子认证会话
 	twoFactorSession, err := s.twoFactorSessionRepo.FindBySessionID(ctx, request.SessionID)
 	if err != nil {
-		s.uow.Rollback(ctx)
+		err := s.uow.Rollback(ctx)
+		if err != nil {
+			return nil, err
+		}
 		return nil, shareddomain.NewNotFoundError("双因子认证会话未找到")
 	}
 
 	// 检查会话是否有效
 	if !twoFactorSession.IsValid() {
-		s.uow.Rollback(ctx)
+		err := s.uow.Rollback(ctx)
+		if err != nil {
+			return nil, err
+		}
 		return nil, shareddomain.NewUnauthorizedError("双因子认证会话已过期或无效")
 	}
 
@@ -624,24 +642,36 @@ func (s *AuthService) CompleteTwoFactorAuth(ctx context.Context, request *TwoFac
 			Code:   request.Code,
 		})
 	} else {
-		s.uow.Rollback(ctx)
+		err := s.uow.Rollback(ctx)
+		if err != nil {
+			return nil, err
+		}
 		return nil, shareddomain.NewValidationError("无效的验证码类型")
 	}
 
 	if validationErr != nil {
-		s.uow.Rollback(ctx)
+		err := s.uow.Rollback(ctx)
+		if err != nil {
+			return nil, err
+		}
 		return nil, fmt.Errorf("验证码验证失败: %w", validationErr)
 	}
 
 	// 完成TOTP验证
 	if err := twoFactorSession.CompleteTOTPVerification(); err != nil {
-		s.uow.Rollback(ctx)
+		err := s.uow.Rollback(ctx)
+		if err != nil {
+			return nil, err
+		}
 		return nil, fmt.Errorf("完成TOTP验证失败: %w", err)
 	}
 
 	// 保存双因子认证会话
 	if err := s.twoFactorSessionRepo.Save(ctx, twoFactorSession); err != nil {
-		s.uow.Rollback(ctx)
+		err := s.uow.Rollback(ctx)
+		if err != nil {
+			return nil, err
+		}
 		return nil, fmt.Errorf("保存双因子认证会话失败: %w", err)
 	}
 
@@ -659,27 +689,39 @@ func (s *AuthService) CompleteTwoFactorAuth(ctx context.Context, request *TwoFac
 		expiresAt,
 	)
 	if err != nil {
-		s.uow.Rollback(ctx)
+		err := s.uow.Rollback(ctx)
+		if err != nil {
+			return nil, err
+		}
 		return nil, shareddomain.NewInfrastructureError("令牌生成服务暂时不可用")
 	}
 
 	// 生成最终会话ID
 	finalSessionID, err := s.generateSessionID()
 	if err != nil {
-		s.uow.Rollback(ctx)
+		err := s.uow.Rollback(ctx)
+		if err != nil {
+			return nil, err
+		}
 		return nil, shareddomain.NewInfrastructureError("会话服务暂时不可用")
 	}
 
 	// 创建最终会话
 	session, err := domain.NewSession(finalSessionID, twoFactorSession.UserID(), jwtToken, "", expiresAt, twoFactorSession.ClientInfo())
 	if err != nil {
-		s.uow.Rollback(ctx)
+		err := s.uow.Rollback(ctx)
+		if err != nil {
+			return nil, err
+		}
 		return nil, shareddomain.NewValidationError(fmt.Sprintf("会话创建失败: %v", err))
 	}
 
 	// 保存最终会话
 	if err := s.sessionRepo.Save(ctx, session); err != nil {
-		s.uow.Rollback(ctx)
+		err := s.uow.Rollback(ctx)
+		if err != nil {
+			return nil, err
+		}
 		return nil, shareddomain.NewInfrastructureError("会话存储服务暂时不可用")
 	}
 

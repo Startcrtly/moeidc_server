@@ -60,7 +60,10 @@ func (s *TOTPAuthService) SetupTOTP(ctx context.Context, request *SetupTOTPReque
 
 	defer func() {
 		if r := recover(); r != nil {
-			s.uow.Rollback(ctx)
+			err := s.uow.Rollback(ctx)
+			if err != nil {
+				return
+			}
 			panic(r)
 		}
 	}()
@@ -68,14 +71,20 @@ func (s *TOTPAuthService) SetupTOTP(ctx context.Context, request *SetupTOTPReque
 	// 生成TOTP密钥
 	secret, err := s.totpService.GenerateSecret(ctx, request.UserID)
 	if err != nil {
-		s.uow.Rollback(ctx)
+		err := s.uow.Rollback(ctx)
+		if err != nil {
+			return nil, err
+		}
 		return nil, fmt.Errorf("生成TOTP密钥失败: %w", err)
 	}
 
 	// 生成二维码
 	qrCode, err := s.totpService.GenerateQRCode(secret.Secret, secret.Issuer, secret.Account)
 	if err != nil {
-		s.uow.Rollback(ctx)
+		err := s.uow.Rollback(ctx)
+		if err != nil {
+			return nil, err
+		}
 		return nil, fmt.Errorf("生成二维码失败: %w", err)
 	}
 
@@ -116,14 +125,20 @@ func (s *TOTPAuthService) VerifyTOTPSetup(ctx context.Context, request *VerifyTO
 
 	defer func() {
 		if r := recover(); r != nil {
-			s.uow.Rollback(ctx)
+			err := s.uow.Rollback(ctx)
+			if err != nil {
+				return
+			}
 			panic(r)
 		}
 	}()
 
 	// 启用TOTP
 	if err := s.totpService.EnableTOTP(ctx, request.UserID, request.Secret, request.Code); err != nil {
-		s.uow.Rollback(ctx)
+		err := s.uow.Rollback(ctx)
+		if err != nil {
+			return err
+		}
 		return fmt.Errorf("启用TOTP失败: %w", err)
 	}
 
@@ -158,14 +173,20 @@ func (s *TOTPAuthService) DisableTOTP(ctx context.Context, request *DisableTOTPR
 
 	defer func() {
 		if r := recover(); r != nil {
-			s.uow.Rollback(ctx)
+			err := s.uow.Rollback(ctx)
+			if err != nil {
+				return
+			}
 			panic(r)
 		}
 	}()
 
 	// 禁用TOTP
 	if err := s.totpService.DisableTOTP(ctx, request.UserID); err != nil {
-		s.uow.Rollback(ctx)
+		err := s.uow.Rollback(ctx)
+		if err != nil {
+			return err
+		}
 		return fmt.Errorf("禁用TOTP失败: %w", err)
 	}
 
@@ -191,7 +212,10 @@ func (s *TOTPAuthService) ValidateTOTPCode(ctx context.Context, request *Validat
 
 	defer func() {
 		if r := recover(); r != nil {
-			s.uow.Rollback(ctx)
+			err := s.uow.Rollback(ctx)
+			if err != nil {
+				return
+			}
 			panic(r)
 		}
 	}()
@@ -199,7 +223,10 @@ func (s *TOTPAuthService) ValidateTOTPCode(ctx context.Context, request *Validat
 	// 验证TOTP代码
 	result, err := s.totpService.ValidateCode(ctx, request.UserID, request.Code)
 	if err != nil {
-		s.uow.Rollback(ctx)
+		err := s.uow.Rollback(ctx)
+		if err != nil {
+			return nil, err
+		}
 		return nil, fmt.Errorf("验证TOTP代码失败: %w", err)
 	}
 
@@ -229,7 +256,10 @@ func (s *TOTPAuthService) ValidateRecoveryCode(ctx context.Context, request *Val
 
 	defer func() {
 		if r := recover(); r != nil {
-			s.uow.Rollback(ctx)
+			err := s.uow.Rollback(ctx)
+			if err != nil {
+				return
+			}
 			panic(r)
 		}
 	}()
@@ -237,7 +267,10 @@ func (s *TOTPAuthService) ValidateRecoveryCode(ctx context.Context, request *Val
 	// 验证恢复代码
 	err := s.totpService.ValidateRecoveryCode(ctx, request.UserID, request.Code)
 	if err != nil {
-		s.uow.Rollback(ctx)
+		err := s.uow.Rollback(ctx)
+		if err != nil {
+			return nil, err
+		}
 		return &ValidateRecoveryCodeResponse{
 			Valid:  false,
 			UserID: request.UserID,
@@ -278,7 +311,10 @@ func (s *TOTPAuthService) GenerateRecoveryCodes(ctx context.Context, request *Ge
 
 	defer func() {
 		if r := recover(); r != nil {
-			s.uow.Rollback(ctx)
+			err := s.uow.Rollback(ctx)
+			if err != nil {
+				return
+			}
 			panic(r)
 		}
 	}()
@@ -286,7 +322,10 @@ func (s *TOTPAuthService) GenerateRecoveryCodes(ctx context.Context, request *Ge
 	// 生成恢复代码
 	codes, err := s.totpService.GenerateRecoveryCodes(ctx, request.UserID)
 	if err != nil {
-		s.uow.Rollback(ctx)
+		err := s.uow.Rollback(ctx)
+		if err != nil {
+			return nil, err
+		}
 		return nil, fmt.Errorf("生成恢复代码失败: %w", err)
 	}
 
@@ -346,7 +385,10 @@ func (s *TOTPAuthService) CompleteTwoFactorSession(ctx context.Context, sessionI
 
 	defer func() {
 		if r := recover(); r != nil {
-			s.uow.Rollback(ctx)
+			err := s.uow.Rollback(ctx)
+			if err != nil {
+				return
+			}
 			panic(r)
 		}
 	}()
@@ -354,19 +396,28 @@ func (s *TOTPAuthService) CompleteTwoFactorSession(ctx context.Context, sessionI
 	// 查找双因子认证会话
 	session, err := s.twoFactorSessionRepo.FindBySessionID(ctx, sessionID)
 	if err != nil {
-		s.uow.Rollback(ctx)
+		err := s.uow.Rollback(ctx)
+		if err != nil {
+			return nil, err
+		}
 		return nil, shareddomain.NewNotFoundError("双因子认证会话未找到")
 	}
 
 	// 完成TOTP验证
 	if err := session.CompleteTOTPVerification(); err != nil {
-		s.uow.Rollback(ctx)
+		err := s.uow.Rollback(ctx)
+		if err != nil {
+			return nil, err
+		}
 		return nil, fmt.Errorf("完成TOTP验证失败: %w", err)
 	}
 
 	// 保存会话
 	if err := s.twoFactorSessionRepo.Save(ctx, session); err != nil {
-		s.uow.Rollback(ctx)
+		err := s.uow.Rollback(ctx)
+		if err != nil {
+			return nil, err
+		}
 		return nil, fmt.Errorf("保存双因子认证会话失败: %w", err)
 	}
 

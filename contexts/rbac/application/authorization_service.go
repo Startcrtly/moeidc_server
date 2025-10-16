@@ -66,19 +66,6 @@ type CacheStats struct {
 	TotalKeys             int `json:"total_keys"`
 }
 
-// AuditLogger 审计日志接口
-type AuditLogger interface {
-	LogPermissionCheck(ctx context.Context, userID, permission string, result bool, reason string)
-	LogPermissionDenied(ctx context.Context, userID, permission, resource, action, reason string)
-	LogAPIAccessDenied(ctx context.Context, userID, resource, action, reason string)
-	LogRoleAssignment(ctx context.Context, userID, roleID, assignedBy, reason string)
-	LogRoleRemoval(ctx context.Context, userID, roleID, removedBy, reason string)
-	LogPermissionAssignment(ctx context.Context, roleID, permissionID, assignedBy, reason string)
-	LogPermissionRemoval(ctx context.Context, roleID, permissionID, removedBy, reason string)
-	LogCacheOperation(ctx context.Context, operation, key string, success bool, reason string)
-	LogSecurityEvent(ctx context.Context, eventType, userID, description string, severity string)
-}
-
 // NewAuthorizationService 创建权限验证服务实例
 func NewAuthorizationService(
 	rbacRepo domain.RBACRepository,

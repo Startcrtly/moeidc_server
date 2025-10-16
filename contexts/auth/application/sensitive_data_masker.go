@@ -19,18 +19,18 @@ func (m *SensitiveDataMasker) MaskEmail(email string) string {
 	if email == "" {
 		return ""
 	}
-	
+
 	parts := strings.Split(email, "@")
 	if len(parts) != 2 {
 		return "***@***.***"
 	}
-	
+
 	localPart := parts[0]
 	domainPart := parts[1]
-	
+
 	// 脱敏本地部分
 	maskedLocal := m.maskString(localPart, 1, 0)
-	
+
 	// 脱敏域名部分
 	domainParts := strings.Split(domainPart, ".")
 	if len(domainParts) >= 2 {
@@ -42,7 +42,7 @@ func (m *SensitiveDataMasker) MaskEmail(email string) string {
 	} else {
 		domainPart = m.maskString(domainPart, 1, 0)
 	}
-	
+
 	return maskedLocal + "@" + domainPart
 }
 
@@ -52,7 +52,7 @@ func (m *SensitiveDataMasker) MaskUsername(username string) string {
 	if username == "" {
 		return ""
 	}
-	
+
 	return m.maskString(username, 1, 3)
 }
 
@@ -62,11 +62,11 @@ func (m *SensitiveDataMasker) MaskToken(token string) string {
 	if token == "" {
 		return ""
 	}
-	
+
 	if len(token) <= 8 {
 		return "****"
 	}
-	
+
 	return token[:4] + "****" + token[len(token)-4:]
 }
 
@@ -75,7 +75,7 @@ func (m *SensitiveDataMasker) MaskPassword(password string) string {
 	if password == "" {
 		return ""
 	}
-	
+
 	return "****"
 }
 
@@ -85,7 +85,7 @@ func (m *SensitiveDataMasker) MaskIPAddress(ip string) string {
 	if ip == "" {
 		return ""
 	}
-	
+
 	// IPv4 地址脱敏
 	ipv4Regex := regexp.MustCompile(`^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$`)
 	if ipv4Regex.MatchString(ip) {
@@ -94,7 +94,7 @@ func (m *SensitiveDataMasker) MaskIPAddress(ip string) string {
 			return parts[0] + "." + parts[1] + ".***.***"
 		}
 	}
-	
+
 	// IPv6 地址脱敏（简化处理）
 	if strings.Contains(ip, ":") {
 		parts := strings.Split(ip, ":")
@@ -102,7 +102,7 @@ func (m *SensitiveDataMasker) MaskIPAddress(ip string) string {
 			return parts[0] + ":" + parts[1] + ":****:****"
 		}
 	}
-	
+
 	// 其他情况
 	return m.maskString(ip, 2, 2)
 }
@@ -113,16 +113,16 @@ func (m *SensitiveDataMasker) MaskUserAgent(userAgent string) string {
 	if userAgent == "" {
 		return ""
 	}
-	
+
 	// 如果太长，截断并脱敏
 	if len(userAgent) > 100 {
 		return userAgent[:50] + "****" + userAgent[len(userAgent)-10:]
 	}
-	
+
 	// 简单的版本号脱敏
 	versionRegex := regexp.MustCompile(`\d+\.\d+\.\d+`)
 	masked := versionRegex.ReplaceAllString(userAgent, "*.*.* ")
-	
+
 	return masked
 }
 
@@ -132,11 +132,11 @@ func (m *SensitiveDataMasker) MaskPhoneNumber(phone string) string {
 	if phone == "" {
 		return ""
 	}
-	
+
 	// 移除非数字字符
 	phoneRegex := regexp.MustCompile(`\D`)
 	cleanPhone := phoneRegex.ReplaceAllString(phone, "")
-	
+
 	if len(cleanPhone) >= 7 {
 		if len(cleanPhone) == 11 { // 中国手机号
 			return cleanPhone[:3] + "****" + cleanPhone[7:]
@@ -144,7 +144,7 @@ func (m *SensitiveDataMasker) MaskPhoneNumber(phone string) string {
 			return cleanPhone[:3] + "****" + cleanPhone[len(cleanPhone)-4:]
 		}
 	}
-	
+
 	return m.maskString(phone, 2, 2)
 }
 
@@ -154,11 +154,11 @@ func (m *SensitiveDataMasker) MaskIDCard(idCard string) string {
 	if idCard == "" {
 		return ""
 	}
-	
+
 	if len(idCard) >= 10 {
 		return idCard[:6] + "****" + idCard[len(idCard)-4:]
 	}
-	
+
 	return "****"
 }
 
@@ -168,14 +168,14 @@ func (m *SensitiveDataMasker) MaskBankCard(cardNumber string) string {
 	if cardNumber == "" {
 		return ""
 	}
-	
+
 	// 移除空格和其他分隔符
 	cleanCard := regexp.MustCompile(`\s|-`).ReplaceAllString(cardNumber, "")
-	
+
 	if len(cleanCard) >= 8 {
 		return cleanCard[:4] + "****" + cleanCard[len(cleanCard)-4:]
 	}
-	
+
 	return "****"
 }
 
@@ -186,36 +186,36 @@ func (m *SensitiveDataMasker) maskString(str string, prefixLen, suffixLen int) s
 	if str == "" {
 		return ""
 	}
-	
+
 	strLen := len(str)
-	
+
 	// 如果字符串太短，直接返回星号
 	if strLen <= prefixLen+suffixLen {
-		return strings.Repeat("*", min(strLen, 4))
+		return strings.Repeat("*", minInt(strLen, 4))
 	}
-	
+
 	prefix := ""
 	suffix := ""
-	
+
 	if prefixLen > 0 {
 		prefix = str[:prefixLen]
 	}
-	
+
 	if suffixLen > 0 {
 		suffix = str[strLen-suffixLen:]
 	}
-	
+
 	// 计算中间需要多少个星号
 	maskLen := strLen - prefixLen - suffixLen
 	if maskLen < 1 {
 		maskLen = 4
 	}
-	
-	return prefix + strings.Repeat("*", min(maskLen, 8)) + suffix
+
+	return prefix + strings.Repeat("*", minInt(maskLen, 8)) + suffix
 }
 
-// min 返回两个整数中的较小值
-func min(a, b int) int {
+// minInt 返回两个整数中的较小值
+func minInt(a, b int) int {
 	if a < b {
 		return a
 	}
@@ -225,7 +225,7 @@ func min(a, b int) int {
 // MaskSensitiveFields 批量脱敏敏感字段
 func (m *SensitiveDataMasker) MaskSensitiveFields(data map[string]interface{}) map[string]interface{} {
 	masked := make(map[string]interface{})
-	
+
 	for key, value := range data {
 		if strValue, ok := value.(string); ok {
 			switch strings.ToLower(key) {
@@ -262,6 +262,6 @@ func (m *SensitiveDataMasker) MaskSensitiveFields(data map[string]interface{}) m
 			masked[key] = value
 		}
 	}
-	
+
 	return masked
 }

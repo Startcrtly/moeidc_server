@@ -22,6 +22,7 @@ const (
 	ResourceTypeReport     ResourceType = "report"
 	ResourceTypeAudit      ResourceType = "audit"
 	ResourceTypeSession    ResourceType = "session"
+	ResourceTypeTOTP       ResourceType = "totp"
 )
 
 // ActionType 操作类型枚举
@@ -40,6 +41,8 @@ const (
 	ActionTypeView    ActionType = "view"
 	ActionTypeExport  ActionType = "export"
 	ActionTypeImport  ActionType = "import"
+	ActionTypeEnable  ActionType = "enable"
+	ActionTypeDisable ActionType = "disable"
 )
 
 // ValidResourceTypes 有效的资源类型列表
@@ -52,6 +55,7 @@ var ValidResourceTypes = []ResourceType{
 	ResourceTypeReport,
 	ResourceTypeAudit,
 	ResourceTypeSession,
+	ResourceTypeTOTP,
 }
 
 // ValidActionTypes 有效的操作类型列表
@@ -68,6 +72,8 @@ var ValidActionTypes = []ActionType{
 	ActionTypeView,
 	ActionTypeExport,
 	ActionTypeImport,
+	ActionTypeEnable,
+	ActionTypeDisable,
 }
 
 // IsValidResourceType 检查资源类型是否有效
@@ -314,6 +320,8 @@ func (p *Permission) getResourceDisplayName() string {
 		return "审计"
 	case ResourceTypeSession:
 		return "会话"
+	case ResourceTypeTOTP:
+		return "双因子认证"
 	default:
 		return string(p.resource)
 	}
@@ -342,6 +350,10 @@ func (p *Permission) getActionDisplayName() string {
 		return "导出"
 	case ActionTypeImport:
 		return "导入"
+	case ActionTypeEnable:
+		return "启用"
+	case ActionTypeDisable:
+		return "禁用"
 	default:
 		return string(p.action)
 	}

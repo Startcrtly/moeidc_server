@@ -57,3 +57,21 @@ type AuditLogStats struct {
 	EventTypeStats map[string]int64 `json:"event_type_stats"`
 	TopUsers       map[string]int64 `json:"top_users"`
 }
+
+// AuditLogger 审计日志接口
+type AuditLogger interface {
+	// 权限检查日志
+	LogPermissionCheck(ctx context.Context, userID, permission string, result bool, reason string)
+	LogPermissionDenied(ctx context.Context, userID, permission, resource, action, reason string)
+	LogAPIAccessDenied(ctx context.Context, userID, resource, action, reason string)
+
+	// 角色和权限管理日志
+	LogRoleAssignment(ctx context.Context, userID, roleID, assignedBy, reason string)
+	LogRoleRemoval(ctx context.Context, userID, roleID, removedBy, reason string)
+	LogPermissionAssignment(ctx context.Context, roleID, permissionID, assignedBy, reason string)
+	LogPermissionRemoval(ctx context.Context, roleID, permissionID, removedBy, reason string)
+
+	// 系统操作日志
+	LogCacheOperation(ctx context.Context, operation, key string, success bool, reason string)
+	LogSecurityEvent(ctx context.Context, eventType, userID, description string, severity string)
+}

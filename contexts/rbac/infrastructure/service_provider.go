@@ -76,6 +76,38 @@ func (p *RBACServiceProvider) Register(c container.Container) error {
 		return fmt.Errorf("failed to register authorization service: %w", err)
 	}
 
+	// 注册TOTP授权服务
+	err = c.RegisterSingleton("rbac.totp_authorization_service", func() interface{} {
+		// authzService := c.Get("rbac.authorization_service").(application.AuthorizationService)
+		// rbacRepo := c.Get("rbac.repository").(domain.RBACRepository)
+		// return application.NewTOTPAuthorizationService(authzService, rbacRepo)
+		return nil // 暂时返回nil，等待依赖配置
+	})
+	if err != nil {
+		return fmt.Errorf("failed to register TOTP authorization service: %w", err)
+	}
+
+	// 注册TOTP权限初始化器
+	err = c.RegisterSingleton("rbac.totp_permission_initializer", func() interface{} {
+		// rbacRepo := c.Get("rbac.repository").(domain.RBACRepository)
+		// return NewTOTPPermissionInitializer(rbacRepo)
+		return nil // 暂时返回nil，等待依赖配置
+	})
+	if err != nil {
+		return fmt.Errorf("failed to register TOTP permission initializer: %w", err)
+	}
+
+	// 注册TOTP策略服务
+	err = c.RegisterSingleton("rbac.totp_policy_service", func() interface{} {
+		// rbacRepo := c.Get("rbac.repository").(domain.RBACRepository)
+		// roleService := c.Get("rbac.role_service").(*application.RoleServiceImpl)
+		// return application.NewTOTPPolicyService(rbacRepo, roleService)
+		return nil // 暂时返回nil，等待依赖配置
+	})
+	if err != nil {
+		return fmt.Errorf("failed to register TOTP policy service: %w", err)
+	}
+
 	return nil
 }
 
