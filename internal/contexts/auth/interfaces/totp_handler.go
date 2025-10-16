@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"moeserver/internal/contexts/auth/application"
+	"moeserver/shared/domain"
 
 	"github.com/gin-gonic/gin"
 )
@@ -36,13 +37,19 @@ func NewTOTPHandler(totpAuthService *application.TOTPAuthService) *TOTPHandler {
 // @Security ApiKeyAuth
 func (h *TOTPHandler) SetupTOTP(c *gin.Context) {
 	// 获取当前登录用户ID
-	userID := GetCurrentUserID(c)
+	userID := application.GetCurrentUserID(c)
 	if userID == "" {
-		c.JSON(http.StatusUnauthorized, gin.H{
-			"error": "用户未认证",
-		})
+		application.HandleAuthError(c, domain.NewUnauthorizedError("用户未认证"))
 		return
 	}
+
+	// 提取客户端信息用于审计日志
+	clientInfo := application.ExtractClientInfo(c)
+	application.LogUserActivity(c, "totp_setup_attempt", map[string]interface{}{
+		"client_ip":  clientInfo.IPAddress,
+		"user_agent": clientInfo.UserAgent,
+		"device_id":  clientInfo.DeviceID,
+	})
 
 	// 构建请求
 	request := &application.SetupTOTPRequest{
@@ -52,9 +59,15 @@ func (h *TOTPHandler) SetupTOTP(c *gin.Context) {
 	// 调用应用服务
 	response, err := h.totpAuthService.SetupTOTP(c.Request.Context(), request)
 	if err != nil {
-		h.handleError(c, err)
+		application.HandleAuthError(c, err)
 		return
 	}
+
+	// 记录成功的TOTP设置
+	application.LogUserActivity(c, "totp_setup_success", map[string]interface{}{
+		"client_ip":  clientInfo.IPAddress,
+		"user_agent": clientInfo.UserAgent,
+	})
 
 	c.JSON(http.StatusOK, gin.H{
 		"message": "TOTP设置信息生成成功",
@@ -78,22 +91,20 @@ func (h *TOTPHandler) SetupTOTP(c *gin.Context) {
 // @Security ApiKeyAuth
 func (h *TOTPHandler) VerifyTOTPSetup(c *gin.Context) {
 	// 获取当前登录用户ID
-	userID := GetCurrentUserID(c)
+	userID := application.GetCurrentUserID(c)
 	if userID == "" {
-		c.JSON(http.StatusUnauthorized, gin.H{
-			"error": "用户未认证",
-		})
+		application.HandleAuthError(c, domain.NewUnauthorizedError("用户未认证"))
 		return
 	}
+
+	// 提取客户端信息用于审计日志
+	clientInfo := application.ExtractClientInfo(c)
 
 	var request application.VerifyTOTPSetupRequest
 
 	// 绑定并验证请求参数
 	if err := c.ShouldBindJSON(&request); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{
-			"error":   "请求参数错误",
-			"details": err.Error(),
-		})
+		application.HandleAuthError(c, domain.NewValidationError("请求参数错误: "+err.Error()))
 		return
 	}
 
@@ -102,18 +113,27 @@ func (h *TOTPHandler) VerifyTOTPSetup(c *gin.Context) {
 
 	// 验证请求
 	if err := request.Validate(); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{
-			"error":   "请求验证失败",
-			"details": err.Error(),
-		})
+		application.HandleAuthError(c, domain.NewValidationError("请求验证失败: "+err.Error()))
 		return
 	}
 
+	// 记录验证尝试
+	application.LogUserActivity(c, "totp_verify_setup_attempt", map[string]interface{}{
+		"client_ip":  clientInfo.IPAddress,
+		"user_agent": clientInfo.UserAgent,
+	})
+
 	// 调用应用服务
 	if err := h.totpAuthService.VerifyTOTPSetup(c.Request.Context(), &request); err != nil {
-		h.handleError(c, err)
+		application.HandleAuthError(c, err)
 		return
 	}
+
+	// 记录成功的TOTP验证
+	application.LogUserActivity(c, "totp_verify_setup_success", map[string]interface{}{
+		"client_ip":  clientInfo.IPAddress,
+		"user_agent": clientInfo.UserAgent,
+	})
 
 	c.JSON(http.StatusOK, gin.H{
 		"message": "TOTP设置成功",
@@ -134,13 +154,18 @@ func (h *TOTPHandler) VerifyTOTPSetup(c *gin.Context) {
 // @Security ApiKeyAuth
 func (h *TOTPHandler) DisableTOTP(c *gin.Context) {
 	// 获取当前登录用户ID
-	userID := GetCurrentUserID(c)
+	userID := application.GetCurrentUserID(c)
 	if userID == "" {
-		c.JSON(http.StatusUnauthorized, gin.H{
-			"error": "用户未认证",
-		})
+		application.HandleAuthError(c, domain.NewUnauthorizedError("用户未认证"))
 		return
 	}
+
+	// 提取客户端信息用于审计日志
+	clientInfo := application.ExtractClientInfo(c)
+	application.LogUserActivity(c, "totp_disable_attempt", map[string]interface{}{
+		"client_ip":  clientInfo.IPAddress,
+		"user_agent": clientInfo.UserAgent,
+	})
 
 	// 构建请求
 	request := &application.DisableTOTPRequest{
@@ -149,9 +174,15 @@ func (h *TOTPHandler) DisableTOTP(c *gin.Context) {
 
 	// 调用应用服务
 	if err := h.totpAuthService.DisableTOTP(c.Request.Context(), request); err != nil {
-		h.handleError(c, err)
+		application.HandleAuthError(c, err)
 		return
 	}
+
+	// 记录成功的TOTP禁用
+	application.LogUserActivity(c, "totp_disable_success", map[string]interface{}{
+		"client_ip":  clientInfo.IPAddress,
+		"user_agent": clientInfo.UserAgent,
+	})
 
 	c.JSON(http.StatusOK, gin.H{
 		"message": "TOTP禁用成功",
@@ -172,11 +203,9 @@ func (h *TOTPHandler) DisableTOTP(c *gin.Context) {
 // @Security ApiKeyAuth
 func (h *TOTPHandler) GetTOTPStatus(c *gin.Context) {
 	// 获取当前登录用户ID
-	userID := GetCurrentUserID(c)
+	userID := application.GetCurrentUserID(c)
 	if userID == "" {
-		c.JSON(http.StatusUnauthorized, gin.H{
-			"error": "用户未认证",
-		})
+		application.HandleAuthError(c, domain.NewUnauthorizedError("用户未认证"))
 		return
 	}
 
@@ -188,7 +217,7 @@ func (h *TOTPHandler) GetTOTPStatus(c *gin.Context) {
 	// 调用应用服务
 	response, err := h.totpAuthService.GetTOTPStatus(c.Request.Context(), request)
 	if err != nil {
-		h.handleError(c, err)
+		application.HandleAuthError(c, err)
 		return
 	}
 
@@ -213,13 +242,18 @@ func (h *TOTPHandler) GetTOTPStatus(c *gin.Context) {
 // @Security ApiKeyAuth
 func (h *TOTPHandler) GetTOTPQRCode(c *gin.Context) {
 	// 获取当前登录用户ID
-	userID := GetCurrentUserID(c)
+	userID := application.GetCurrentUserID(c)
 	if userID == "" {
-		c.JSON(http.StatusUnauthorized, gin.H{
-			"error": "用户未认证",
-		})
+		application.HandleAuthError(c, domain.NewUnauthorizedError("用户未认证"))
 		return
 	}
+
+	// 提取客户端信息用于审计日志
+	clientInfo := application.ExtractClientInfo(c)
+	application.LogUserActivity(c, "totp_qrcode_request", map[string]interface{}{
+		"client_ip":  clientInfo.IPAddress,
+		"user_agent": clientInfo.UserAgent,
+	})
 
 	// 构建请求
 	request := &application.SetupTOTPRequest{
@@ -229,7 +263,7 @@ func (h *TOTPHandler) GetTOTPQRCode(c *gin.Context) {
 	// 调用应用服务获取TOTP设置信息
 	response, err := h.totpAuthService.SetupTOTP(c.Request.Context(), request)
 	if err != nil {
-		h.handleError(c, err)
+		application.HandleAuthError(c, err)
 		return
 	}
 
@@ -241,27 +275,6 @@ func (h *TOTPHandler) GetTOTPQRCode(c *gin.Context) {
 
 	// 返回二维码图片
 	c.Data(http.StatusOK, "image/png", response.QRCode)
-}
-
-// handleError 处理错误
-func (h *TOTPHandler) handleError(c *gin.Context, err error) {
-	// 根据错误类型返回不同的HTTP状态码
-	// 这里可以根据具体的错误类型进行更细致的处理
-	switch err.Error() {
-	case "用户未认证":
-		c.JSON(http.StatusUnauthorized, gin.H{
-			"error": "用户未认证",
-		})
-	case "权限不足":
-		c.JSON(http.StatusForbidden, gin.H{
-			"error": "权限不足",
-		})
-	default:
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"error":   "内部服务器错误",
-			"details": err.Error(),
-		})
-	}
 }
 
 // ValidateTOTPCode 验证TOTP代码（用于登录时的双因子认证）
@@ -277,25 +290,30 @@ func (h *TOTPHandler) handleError(c *gin.Context, err error) {
 // @Failure 500 {object} map[string]interface{} "内部服务器错误"
 // @Router /api/v1/auth/totp/validate [post]
 func (h *TOTPHandler) ValidateTOTPCode(c *gin.Context) {
+	// 提取客户端信息用于审计日志
+	clientInfo := application.ExtractClientInfo(c)
+
 	var request application.TwoFactorLoginRequest
 
 	// 绑定并验证请求参数
 	if err := c.ShouldBindJSON(&request); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{
-			"error":   "请求参数错误",
-			"details": err.Error(),
-		})
+		application.HandleAuthError(c, domain.NewValidationError("请求参数错误: "+err.Error()))
 		return
 	}
 
 	// 验证请求
 	if err := request.Validate(); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{
-			"error":   "请求验证失败",
-			"details": err.Error(),
-		})
+		application.HandleAuthError(c, domain.NewValidationError("请求验证失败: "+err.Error()))
 		return
 	}
+
+	// 记录验证尝试
+	application.LogUserActivity(c, "totp_validate_attempt", map[string]interface{}{
+		"client_ip":  clientInfo.IPAddress,
+		"user_agent": clientInfo.UserAgent,
+		"code_type":  request.CodeType,
+		"session_id": request.SessionID,
+	})
 
 	// 根据验证码类型调用不同的验证方法
 	if request.CodeType == "totp" {
@@ -303,14 +321,15 @@ func (h *TOTPHandler) ValidateTOTPCode(c *gin.Context) {
 	} else if request.CodeType == "recovery" {
 		h.validateRecoveryCodeLogin(c, &request)
 	} else {
-		c.JSON(http.StatusBadRequest, gin.H{
-			"error": "不支持的验证码类型",
-		})
+		application.HandleAuthError(c, domain.NewValidationError("不支持的验证码类型"))
 	}
 }
 
 // validateTOTPLogin 验证TOTP登录
 func (h *TOTPHandler) validateTOTPLogin(c *gin.Context, request *application.TwoFactorLoginRequest) {
+	// 提取客户端信息用于审计日志
+	clientInfo := application.ExtractClientInfo(c)
+
 	// 这里需要先获取双因子认证会话中的用户ID
 	// 由于这是登录过程中的验证，用户还没有完全登录，所以不能使用GetCurrentUserID
 	// 需要通过双因子认证会话ID来获取用户信息
@@ -318,10 +337,12 @@ func (h *TOTPHandler) validateTOTPLogin(c *gin.Context, request *application.Two
 	// 完成双因子认证会话
 	session, err := h.totpAuthService.CompleteTwoFactorSession(c.Request.Context(), request.SessionID)
 	if err != nil {
-		c.JSON(http.StatusUnauthorized, gin.H{
-			"error":   "双因子认证会话无效",
-			"details": err.Error(),
+		application.LogUserActivity(c, "totp_login_session_invalid", map[string]interface{}{
+			"client_ip":  clientInfo.IPAddress,
+			"user_agent": clientInfo.UserAgent,
+			"session_id": request.SessionID,
 		})
+		application.HandleAuthError(c, domain.NewUnauthorizedError("双因子认证会话无效"))
 		return
 	}
 
@@ -333,11 +354,21 @@ func (h *TOTPHandler) validateTOTPLogin(c *gin.Context, request *application.Two
 
 	validateResponse, err := h.totpAuthService.ValidateTOTPCode(c.Request.Context(), validateRequest)
 	if err != nil || !validateResponse.Valid {
-		c.JSON(http.StatusUnauthorized, gin.H{
-			"error": "TOTP验证码错误",
+		application.LogUserActivity(c, "totp_login_code_invalid", map[string]interface{}{
+			"client_ip":  clientInfo.IPAddress,
+			"user_agent": clientInfo.UserAgent,
+			"user_id":    session.UserID(),
 		})
+		application.HandleAuthError(c, domain.NewUnauthorizedError("TOTP验证码错误"))
 		return
 	}
+
+	// 记录成功的TOTP登录
+	application.LogUserActivity(c, "totp_login_success", map[string]interface{}{
+		"client_ip":  clientInfo.IPAddress,
+		"user_agent": clientInfo.UserAgent,
+		"user_id":    session.UserID(),
+	})
 
 	// 构建响应
 	response := &application.TwoFactorLoginResponse{
@@ -357,13 +388,18 @@ func (h *TOTPHandler) validateTOTPLogin(c *gin.Context, request *application.Two
 
 // validateRecoveryCodeLogin 验证恢复代码登录
 func (h *TOTPHandler) validateRecoveryCodeLogin(c *gin.Context, request *application.TwoFactorLoginRequest) {
+	// 提取客户端信息用于审计日志
+	clientInfo := application.ExtractClientInfo(c)
+
 	// 完成双因子认证会话
 	session, err := h.totpAuthService.CompleteTwoFactorSession(c.Request.Context(), request.SessionID)
 	if err != nil {
-		c.JSON(http.StatusUnauthorized, gin.H{
-			"error":   "双因子认证会话无效",
-			"details": err.Error(),
+		application.LogUserActivity(c, "recovery_code_login_session_invalid", map[string]interface{}{
+			"client_ip":  clientInfo.IPAddress,
+			"user_agent": clientInfo.UserAgent,
+			"session_id": request.SessionID,
 		})
+		application.HandleAuthError(c, domain.NewUnauthorizedError("双因子认证会话无效"))
 		return
 	}
 
@@ -375,11 +411,21 @@ func (h *TOTPHandler) validateRecoveryCodeLogin(c *gin.Context, request *applica
 
 	validateResponse, err := h.totpAuthService.ValidateRecoveryCode(c.Request.Context(), validateRequest)
 	if err != nil || !validateResponse.Valid {
-		c.JSON(http.StatusUnauthorized, gin.H{
-			"error": "恢复代码错误或已使用",
+		application.LogUserActivity(c, "recovery_code_login_invalid", map[string]interface{}{
+			"client_ip":  clientInfo.IPAddress,
+			"user_agent": clientInfo.UserAgent,
+			"user_id":    session.UserID(),
 		})
+		application.HandleAuthError(c, domain.NewUnauthorizedError("恢复代码错误或已使用"))
 		return
 	}
+
+	// 记录成功的恢复代码登录
+	application.LogUserActivity(c, "recovery_code_login_success", map[string]interface{}{
+		"client_ip":  clientInfo.IPAddress,
+		"user_agent": clientInfo.UserAgent,
+		"user_id":    session.UserID(),
+	})
 
 	// 构建响应
 	response := &application.TwoFactorLoginResponse{
@@ -411,13 +457,18 @@ func (h *TOTPHandler) validateRecoveryCodeLogin(c *gin.Context, request *applica
 // @Security ApiKeyAuth
 func (h *TOTPHandler) GenerateRecoveryCodes(c *gin.Context) {
 	// 获取当前登录用户ID
-	userID := GetCurrentUserID(c)
+	userID := application.GetCurrentUserID(c)
 	if userID == "" {
-		c.JSON(http.StatusUnauthorized, gin.H{
-			"error": "用户未认证",
-		})
+		application.HandleAuthError(c, domain.NewUnauthorizedError("用户未认证"))
 		return
 	}
+
+	// 提取客户端信息用于审计日志
+	clientInfo := application.ExtractClientInfo(c)
+	application.LogUserActivity(c, "recovery_codes_generate_attempt", map[string]interface{}{
+		"client_ip":  clientInfo.IPAddress,
+		"user_agent": clientInfo.UserAgent,
+	})
 
 	// 构建请求
 	request := &application.GenerateRecoveryCodesRequest{
@@ -427,9 +478,16 @@ func (h *TOTPHandler) GenerateRecoveryCodes(c *gin.Context) {
 	// 调用应用服务
 	response, err := h.totpAuthService.GenerateRecoveryCodes(c.Request.Context(), request)
 	if err != nil {
-		h.handleError(c, err)
+		application.HandleAuthError(c, err)
 		return
 	}
+
+	// 记录成功的恢复代码生成
+	application.LogUserActivity(c, "recovery_codes_generate_success", map[string]interface{}{
+		"client_ip":   clientInfo.IPAddress,
+		"user_agent":  clientInfo.UserAgent,
+		"codes_count": len(response.Codes),
+	})
 
 	c.JSON(http.StatusOK, gin.H{
 		"message": "恢复代码生成成功",
@@ -452,11 +510,9 @@ func (h *TOTPHandler) GenerateRecoveryCodes(c *gin.Context) {
 // @Security ApiKeyAuth
 func (h *TOTPHandler) GetRecoveryCodesStatus(c *gin.Context) {
 	// 获取当前登录用户ID
-	userID := GetCurrentUserID(c)
+	userID := application.GetCurrentUserID(c)
 	if userID == "" {
-		c.JSON(http.StatusUnauthorized, gin.H{
-			"error": "用户未认证",
-		})
+		application.HandleAuthError(c, domain.NewUnauthorizedError("用户未认证"))
 		return
 	}
 
@@ -467,7 +523,7 @@ func (h *TOTPHandler) GetRecoveryCodesStatus(c *gin.Context) {
 
 	response, err := h.totpAuthService.GetTOTPStatus(c.Request.Context(), request)
 	if err != nil {
-		h.handleError(c, err)
+		application.HandleAuthError(c, err)
 		return
 	}
 
@@ -499,18 +555,16 @@ func (h *TOTPHandler) GetRecoveryCodesStatus(c *gin.Context) {
 // @Security ApiKeyAuth
 func (h *TOTPHandler) GetUserTOTPPolicy(c *gin.Context) {
 	// 获取当前登录用户ID
-	userID := GetCurrentUserID(c)
+	userID := application.GetCurrentUserID(c)
 	if userID == "" {
-		c.JSON(http.StatusUnauthorized, gin.H{
-			"error": "用户未认证",
-		})
+		application.HandleAuthError(c, domain.NewUnauthorizedError("用户未认证"))
 		return
 	}
 
 	// 调用应用服务
 	policyInfo, err := h.totpAuthService.GetUserTOTPPolicyInfo(c.Request.Context(), userID)
 	if err != nil {
-		h.handleError(c, err)
+		application.HandleAuthError(c, err)
 		return
 	}
 

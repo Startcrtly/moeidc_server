@@ -49,16 +49,39 @@ logging:
   max_backups: 3
   compress: true
 
-security:
-  jwt_secret: "your-very-secure-jwt-secret-key-at-least-32-characters-long"
-  jwt_issuer: "moeserver-auth"
-  jwt_expiration: "24h"
-  refresh_expiration: "168h" # 7 days
-  password_min_length: 8
-  password_require_upper: true
-  password_require_lower: true
-  password_require_digit: true
-  password_require_symbol: false
-  rate_limit_enabled: true
-  rate_limit_requests: 100
-  rate_limit_window: "1m"
+auth:
+  jwt:
+    secret: "your-very-secure-jwt-secret-key-at-least-32-characters-long"
+    issuer: "moeserver-auth"
+    access_token_expiration: "24h"
+    refresh_token_expiration: "168h" # 7 days
+    algorithm: "HS256"
+  
+  trusted_proxy:
+    trusted_proxies:
+      - "127.0.0.1/8"
+      - "10.0.0.0/8"
+      - "172.16.0.0/12"
+      - "192.168.0.0/16"
+      - "::1/128"
+      - "fc00::/7"
+    trust_all: false
+  
+  session:
+    cookie_name: "auth_session"
+    cookie_domain: ""
+    cookie_path: "/"
+    cookie_secure: false
+    cookie_http_only: true
+    cookie_same_site: "Lax"
+    max_age: 86400 # 24 hours
+  
+  security:
+    password_min_length: 8
+    password_require_upper: true
+    password_require_lower: true
+    password_require_digit: true
+    password_require_symbol: false
+    rate_limit_enabled: true
+    rate_limit_requests: 100
+    rate_limit_window: "1m"

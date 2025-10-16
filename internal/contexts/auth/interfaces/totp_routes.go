@@ -2,6 +2,7 @@ package interfaces
 
 import (
 	"moeserver/internal/contexts/auth/application"
+	"moeserver/shared/domain"
 	"moeserver/shared/infrastructure/logging"
 	"moeserver/shared/infrastructure/totp"
 
@@ -154,9 +155,7 @@ func (r *TOTPRoutes) RegisterAdminRoutes(router *gin.RouterGroup) {
 func (r *TOTPRoutes) handleGetUserTOTPStatusByAdmin(c *gin.Context) {
 	userID := c.Param("userID")
 	if userID == "" {
-		c.JSON(400, gin.H{
-			"error": "用户ID不能为空",
-		})
+		application.HandleAuthError(c, domain.NewValidationError("用户ID不能为空"))
 		return
 	}
 
@@ -168,7 +167,7 @@ func (r *TOTPRoutes) handleGetUserTOTPStatusByAdmin(c *gin.Context) {
 	// 调用应用服务
 	response, err := r.handler.totpAuthService.GetTOTPStatus(c.Request.Context(), request)
 	if err != nil {
-		r.handler.handleError(c, err)
+		application.HandleAuthError(c, err)
 		return
 	}
 
@@ -182,9 +181,7 @@ func (r *TOTPRoutes) handleGetUserTOTPStatusByAdmin(c *gin.Context) {
 func (r *TOTPRoutes) handleForceDisableUserTOTP(c *gin.Context) {
 	userID := c.Param("userID")
 	if userID == "" {
-		c.JSON(400, gin.H{
-			"error": "用户ID不能为空",
-		})
+		application.HandleAuthError(c, domain.NewValidationError("用户ID不能为空"))
 		return
 	}
 
@@ -195,7 +192,7 @@ func (r *TOTPRoutes) handleForceDisableUserTOTP(c *gin.Context) {
 
 	// 调用应用服务
 	if err := r.handler.totpAuthService.DisableTOTP(c.Request.Context(), request); err != nil {
-		r.handler.handleError(c, err)
+		application.HandleAuthError(c, err)
 		return
 	}
 
