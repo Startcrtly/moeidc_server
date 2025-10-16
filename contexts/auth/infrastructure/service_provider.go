@@ -115,6 +115,7 @@ func (provider *AuthServiceProvider) RegisterServices() error {
 		uow := provider.container.Get("shared.unit_of_work").(persistence.UnitOfWork)
 		eventBus := provider.container.Get("event_bus").(events.EventBus)
 		rbacACL := provider.container.Get("auth.rbac_permission_service").(application.RBACPermissionService)
+		totpPolicyService := provider.container.Get("rbac.totp_policy_service").(rbacApp.TOTPPolicyService)
 
 		return application.NewTOTPAuthService(
 			totpService,
@@ -122,6 +123,7 @@ func (provider *AuthServiceProvider) RegisterServices() error {
 			uow,
 			eventBus,
 			rbacACL,
+			totpPolicyService,
 		)
 	})
 	if err != nil {
@@ -140,6 +142,7 @@ func (provider *AuthServiceProvider) RegisterServices() error {
 		cache := provider.container.Get("cache").(infrastructure.Cache)
 		rbacACL := provider.container.Get("auth.rbac_permission_service").(application.RBACPermissionService)
 		userAuthService := provider.container.Get("auth.user_authentication_service").(application.UserAuthenticationService)
+		totpPolicyService := provider.container.Get("rbac.totp_policy_service").(rbacApp.TOTPPolicyService)
 
 		return application.NewAuthService(
 			sessionRepo,
@@ -152,6 +155,7 @@ func (provider *AuthServiceProvider) RegisterServices() error {
 			cache,
 			rbacACL,
 			userAuthService,
+			totpPolicyService,
 		)
 	})
 	if err != nil {

@@ -353,3 +353,40 @@ type TwoFactorLoginResponse struct {
 	User      *UserDTO  `json:"user"`
 	ExpiresAt time.Time `json:"expires_at"`
 }
+
+// UserTOTPPolicyInfo 用户TOTP策略信息
+type UserTOTPPolicyInfo struct {
+	UserID      string `json:"user_id"`
+	PolicyType  string `json:"policy_type"`
+	IsRequired  bool   `json:"is_required"`
+	IsEnforced  bool   `json:"is_enforced"`
+	TOTPEnabled bool   `json:"totp_enabled"`
+	Description string `json:"description"`
+	CanLogin    bool   `json:"can_login"`
+}
+
+// GetUserTOTPPolicyRequest 获取用户TOTP策略请求
+type GetUserTOTPPolicyRequest struct {
+	UserID string `json:"user_id" validate:"required"`
+}
+
+// Validate 验证获取用户TOTP策略请求
+func (r *GetUserTOTPPolicyRequest) Validate() error {
+	if r.UserID == "" {
+		return fmt.Errorf("用户ID不能为空")
+	}
+	return nil
+}
+
+// ValidateUserTOTPComplianceRequest 验证用户TOTP合规性请求
+type ValidateUserTOTPComplianceRequest struct {
+	UserID string `json:"user_id" validate:"required"`
+}
+
+// Validate 验证用户TOTP合规性请求
+func (r *ValidateUserTOTPComplianceRequest) Validate() error {
+	if r.UserID == "" {
+		return fmt.Errorf("用户ID不能为空")
+	}
+	return nil
+}

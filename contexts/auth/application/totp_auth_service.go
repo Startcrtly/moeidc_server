@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"moeserver/contexts/auth/domain"
+	rbacApp "moeserver/contexts/rbac/application"
 	shareddomain "moeserver/shared/domain"
 	"moeserver/shared/infrastructure/events"
 	"moeserver/shared/infrastructure/persistence"
@@ -18,6 +19,7 @@ type TOTPAuthService struct {
 	uow                  persistence.UnitOfWork
 	eventBus             events.EventBus
 	rbacACL              RBACPermissionService
+	totpPolicyService    rbacApp.TOTPPolicyService
 }
 
 // NewTOTPAuthService 创建TOTP认证服务
@@ -27,6 +29,7 @@ func NewTOTPAuthService(
 	uow persistence.UnitOfWork,
 	eventBus events.EventBus,
 	rbacACL RBACPermissionService,
+	totpPolicyService rbacApp.TOTPPolicyService,
 ) *TOTPAuthService {
 	return &TOTPAuthService{
 		totpService:          totpService,
@@ -34,6 +37,7 @@ func NewTOTPAuthService(
 		uow:                  uow,
 		eventBus:             eventBus,
 		rbacACL:              rbacACL,
+		totpPolicyService:    totpPolicyService,
 	}
 }
 
@@ -164,6 +168,11 @@ func (s *TOTPAuthService) DisableTOTP(ctx context.Context, request *DisableTOTPR
 	}
 	if !permissionResult.HasPermission {
 		return shareddomain.NewForbiddenError("没有禁用TOTP的权限")
+	}
+
+	// 检查TOTP策略是否允许禁用
+	if err := s.checkTOTPDisablePolicy(ctx, request.UserID); err != nil {
+		return err
 	}
 
 	// 开始工作单元
@@ -440,4 +449,86 @@ func (s *TOTPAuthService) CompleteTwoFactorSession(ctx context.Context, sessionI
 // CleanupExpiredTwoFactorSessions 清理过期的双因子认证会话
 func (s *TOTPAuthService) CleanupExpiredTwoFactorSessions(ctx context.Context) error {
 	return s.twoFactorSessionRepo.CleanupExpiredSessions(ctx)
+}
+
+// checkTOTPDisablePolicy 检查TOTP禁用策略
+func (s *TOTPAuthService) checkTOTPDisablePolicy(ctx context.Context, userID string) error {
+	// 检查用户是否被强制要求启用TOTP
+	isEnforced, err := s.totpPolicyService.IsUserTOTPEnforced(ctx, userID)
+	if err != nil {
+		// 策略检查失败，记录错误但允许禁用（降级处理）
+		fmt.Printf("检查TOTP强制策略失败: %v\n", err)
+		return nil
+	}
+
+	// 如果用户被强制要求TOTP，不允许禁用
+	if isEnforced {
+		return shareddomain.NewForbiddenError("根据您的角色权限，不允许禁用双因子认证(TOTP)。如需禁用，请联系管理员")
+	}
+
+	return nil
+}
+
+// GetUserTOTPPolicyInfo 获取用户TOTP策略信息
+func (s *TOTPAuthService) GetUserTOTPPolicyInfo(ctx context.Context, userID string) (*UserTOTPPolicyInfo, error) {
+	if userID == "" {
+		return nil, shareddomain.NewValidationError("用户ID不能为空")
+	}
+
+	// 获取用户TOTP策略
+	policy, err := s.totpPolicyService.GetUserTOTPPolicy(ctx, userID)
+	if err != nil {
+		return nil, fmt.Errorf("获取用户TOTP策略失败: %w", err)
+	}
+
+	// 检查是否必需
+	isRequired, err := s.totpPolicyService.IsUserTOTPRequired(ctx, userID)
+	if err != nil {
+		return nil, fmt.Errorf("检查TOTP是否必需失败: %w", err)
+	}
+
+	// 检查是否强制
+	isEnforced, err := s.totpPolicyService.IsUserTOTPEnforced(ctx, userID)
+	if err != nil {
+		return nil, fmt.Errorf("检查TOTP是否强制失败: %w", err)
+	}
+
+	// 获取当前TOTP状态
+	totpStatus, err := s.GetTOTPStatus(ctx, &GetTOTPStatusRequest{UserID: userID})
+	var totpEnabled bool
+	if err != nil {
+		// TOTP状态获取失败，假设未启用
+		totpEnabled = false
+	} else {
+		totpEnabled = totpStatus.Enabled
+	}
+
+	return &UserTOTPPolicyInfo{
+		UserID:      userID,
+		PolicyType:  string(policy),
+		IsRequired:  isRequired,
+		IsEnforced:  isEnforced,
+		TOTPEnabled: totpEnabled,
+		Description: s.getTOTPPolicyDescription(policy, isRequired, isEnforced),
+		CanLogin:    !isEnforced || totpEnabled, // 如果强制要求TOTP但未启用，则不能登录
+	}, nil
+}
+
+// getTOTPPolicyDescription 获取TOTP策略描述
+func (s *TOTPAuthService) getTOTPPolicyDescription(policy rbacApp.TOTPPolicyType, isRequired, isEnforced bool) string {
+	switch policy {
+	case rbacApp.TOTPPolicyOptional:
+		return "双因子认证是可选的，您可以选择启用以提高账户安全性"
+	case rbacApp.TOTPPolicyRequired:
+		return "根据您的角色，建议启用双因子认证以提高账户安全性"
+	case rbacApp.TOTPPolicyEnforced:
+		return "根据您的角色，必须启用双因子认证才能登录系统"
+	default:
+		if isEnforced {
+			return "必须启用双因子认证才能登录系统"
+		} else if isRequired {
+			return "建议启用双因子认证以提高账户安全性"
+		}
+		return "双因子认证是可选的"
+	}
 }
