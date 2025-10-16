@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"moeserver/shared/infrastructure"
+	sharedlogging "moeserver/shared/infrastructure/logging"
 )
 
 // UserCreatedEventHandler 用户创建事件处理器
@@ -42,25 +43,25 @@ func (h *UserCreatedEventHandler) Handle(ctx context.Context, event interface{})
 	}
 
 	h.logger.Info("Processing user created event for role assignment",
-		infrastructure.NewField("user_id", userCreatedEvent.UserID),
-		infrastructure.NewField("username", userCreatedEvent.Username),
-		infrastructure.NewField("email", userCreatedEvent.Email),
+		sharedlogging.NewField("user_id", userCreatedEvent.UserID),
+		sharedlogging.NewField("username", userCreatedEvent.Username),
+		sharedlogging.NewField("email", userCreatedEvent.Email),
 	)
 
 	// 为新用户分配默认角色
 	if err := h.assignDefaultRoles(ctx, userCreatedEvent.UserID, userCreatedEvent.Username); err != nil {
 		h.logger.Error("Failed to assign default roles to new user",
-			infrastructure.NewField("user_id", userCreatedEvent.UserID),
-			infrastructure.NewField("username", userCreatedEvent.Username),
-			infrastructure.NewField("error", err.Error()),
+			sharedlogging.NewField("user_id", userCreatedEvent.UserID),
+			sharedlogging.NewField("username", userCreatedEvent.Username),
+			sharedlogging.NewField("error", err.Error()),
 		)
 		return fmt.Errorf("failed to assign default roles: %w", err)
 	}
 
 	h.logger.Info("Successfully assigned default roles to new user",
-		infrastructure.NewField("user_id", userCreatedEvent.UserID),
-		infrastructure.NewField("username", userCreatedEvent.Username),
-		infrastructure.NewField("assigned_roles", len(h.defaultRoleIDs)),
+		sharedlogging.NewField("user_id", userCreatedEvent.UserID),
+		sharedlogging.NewField("username", userCreatedEvent.Username),
+		sharedlogging.NewField("assigned_roles", len(h.defaultRoleIDs)),
 	)
 
 	return nil
@@ -70,7 +71,7 @@ func (h *UserCreatedEventHandler) Handle(ctx context.Context, event interface{})
 func (h *UserCreatedEventHandler) assignDefaultRoles(ctx context.Context, userID, username string) error {
 	if len(h.defaultRoleIDs) == 0 {
 		h.logger.Info("No default roles configured, skipping role assignment",
-			infrastructure.NewField("user_id", userID),
+			sharedlogging.NewField("user_id", userID),
 		)
 		return nil
 	}
@@ -83,18 +84,18 @@ func (h *UserCreatedEventHandler) assignDefaultRoles(ctx context.Context, userID
 		role, err := h.roleService.GetRoleByID(ctx, roleID)
 		if err != nil {
 			h.logger.Warn("Default role not found, skipping",
-				infrastructure.NewField("user_id", userID),
-				infrastructure.NewField("role_id", roleID),
-				infrastructure.NewField("error", err.Error()),
+				sharedlogging.NewField("user_id", userID),
+				sharedlogging.NewField("role_id", roleID),
+				sharedlogging.NewField("error", err.Error()),
 			)
 			continue
 		}
 
 		if !role.IsActive {
 			h.logger.Warn("Default role is inactive, skipping",
-				infrastructure.NewField("user_id", userID),
-				infrastructure.NewField("role_id", roleID),
-				infrastructure.NewField("role_name", role.Name),
+				sharedlogging.NewField("user_id", userID),
+				sharedlogging.NewField("role_id", roleID),
+				sharedlogging.NewField("role_name", role.Name),
 			)
 			continue
 		}
@@ -109,10 +110,10 @@ func (h *UserCreatedEventHandler) assignDefaultRoles(ctx context.Context, userID
 
 		if err := h.roleService.AssignRoleToUser(ctx, assignRequest); err != nil {
 			h.logger.Error("Failed to assign default role to user",
-				infrastructure.NewField("user_id", userID),
-				infrastructure.NewField("role_id", roleID),
-				infrastructure.NewField("role_name", role.Name),
-				infrastructure.NewField("error", err.Error()),
+				sharedlogging.NewField("user_id", userID),
+				sharedlogging.NewField("role_id", roleID),
+				sharedlogging.NewField("role_name", role.Name),
+				sharedlogging.NewField("error", err.Error()),
 			)
 			// 记录审计日志但不中断流程
 			h.auditLogger.LogRoleAssignment(ctx, userID, roleID, systemUserID,
@@ -125,9 +126,9 @@ func (h *UserCreatedEventHandler) assignDefaultRoles(ctx context.Context, userID
 			fmt.Sprintf("Auto-assigned default role '%s' to new user '%s'", role.Name, username))
 
 		h.logger.Debug("Successfully assigned default role to user",
-			infrastructure.NewField("user_id", userID),
-			infrastructure.NewField("role_id", roleID),
-			infrastructure.NewField("role_name", role.Name),
+			sharedlogging.NewField("user_id", userID),
+			sharedlogging.NewField("role_id", roleID),
+			sharedlogging.NewField("role_name", role.Name),
 		)
 	}
 
@@ -171,23 +172,23 @@ func (h *UserRoleAssignedEventHandler) Handle(ctx context.Context, event interfa
 	}
 
 	h.logger.Info("Processing user role assigned event",
-		infrastructure.NewField("user_id", roleAssignedEvent.UserID),
-		infrastructure.NewField("role_id", roleAssignedEvent.RoleID),
-		infrastructure.NewField("assigned_by", roleAssignedEvent.AssignedBy),
+		sharedlogging.NewField("user_id", roleAssignedEvent.UserID),
+		sharedlogging.NewField("role_id", roleAssignedEvent.RoleID),
+		sharedlogging.NewField("assigned_by", roleAssignedEvent.AssignedBy),
 	)
 
 	// 清除用户权限缓存，确保新权限生效
 	if err := h.authorizationService.InvalidateUserPermissionCache(ctx, roleAssignedEvent.UserID); err != nil {
 		h.logger.Warn("Failed to invalidate user permission cache",
-			infrastructure.NewField("user_id", roleAssignedEvent.UserID),
-			infrastructure.NewField("error", err.Error()),
+			sharedlogging.NewField("user_id", roleAssignedEvent.UserID),
+			sharedlogging.NewField("error", err.Error()),
 		)
 		// 不因缓存清除失败而中断流程
 	}
 
 	h.logger.Info("Successfully processed user role assigned event",
-		infrastructure.NewField("user_id", roleAssignedEvent.UserID),
-		infrastructure.NewField("role_id", roleAssignedEvent.RoleID),
+		sharedlogging.NewField("user_id", roleAssignedEvent.UserID),
+		sharedlogging.NewField("role_id", roleAssignedEvent.RoleID),
 	)
 
 	return nil
@@ -232,23 +233,23 @@ func (h *UserRoleRemovedEventHandler) Handle(ctx context.Context, event interfac
 	}
 
 	h.logger.Info("Processing user role removed event",
-		infrastructure.NewField("user_id", roleRemovedEvent.UserID),
-		infrastructure.NewField("role_id", roleRemovedEvent.RoleID),
-		infrastructure.NewField("removed_by", roleRemovedEvent.RemovedBy),
+		sharedlogging.NewField("user_id", roleRemovedEvent.UserID),
+		sharedlogging.NewField("role_id", roleRemovedEvent.RoleID),
+		sharedlogging.NewField("removed_by", roleRemovedEvent.RemovedBy),
 	)
 
 	// 清除用户权限缓存，确保权限变更生效
 	if err := h.authorizationService.InvalidateUserPermissionCache(ctx, roleRemovedEvent.UserID); err != nil {
 		h.logger.Warn("Failed to invalidate user permission cache",
-			infrastructure.NewField("user_id", roleRemovedEvent.UserID),
-			infrastructure.NewField("error", err.Error()),
+			sharedlogging.NewField("user_id", roleRemovedEvent.UserID),
+			sharedlogging.NewField("error", err.Error()),
 		)
 		// 不因缓存清除失败而中断流程
 	}
 
 	h.logger.Info("Successfully processed user role removed event",
-		infrastructure.NewField("user_id", roleRemovedEvent.UserID),
-		infrastructure.NewField("role_id", roleRemovedEvent.RoleID),
+		sharedlogging.NewField("user_id", roleRemovedEvent.UserID),
+		sharedlogging.NewField("role_id", roleRemovedEvent.RoleID),
 	)
 
 	return nil

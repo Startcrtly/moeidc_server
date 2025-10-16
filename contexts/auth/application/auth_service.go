@@ -11,6 +11,8 @@ import (
 	"moeserver/contexts/auth/domain"
 	shareddomain "moeserver/shared/domain"
 	"moeserver/shared/infrastructure"
+	"moeserver/shared/infrastructure/events"
+	"moeserver/shared/infrastructure/persistence"
 )
 
 // AuthService 认证服务
@@ -18,8 +20,8 @@ type AuthService struct {
 	sessionRepo        domain.SessionRepository
 	tokenBlacklistRepo domain.TokenBlacklistRepository
 	jwtService         JWTService
-	uow                infrastructure.UnitOfWork
-	eventBus           infrastructure.EventBus
+	uow                persistence.UnitOfWork
+	eventBus           events.EventBus
 	cache              infrastructure.Cache
 	rbacACL            RBACPermissionService // 通过防腐层访问RBAC服务
 }
@@ -29,8 +31,8 @@ func NewAuthService(
 	sessionRepo domain.SessionRepository,
 	tokenBlacklistRepo domain.TokenBlacklistRepository,
 	jwtService JWTService,
-	uow infrastructure.UnitOfWork,
-	eventBus infrastructure.EventBus,
+	uow persistence.UnitOfWork,
+	eventBus events.EventBus,
 	cache infrastructure.Cache,
 	rbacACL RBACPermissionService,
 ) *AuthService {

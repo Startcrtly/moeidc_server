@@ -2,14 +2,13 @@ package domain
 
 import (
 	"context"
+	"moeserver/shared/infrastructure/persistence"
 	"time"
-
-	"moeserver/shared/infrastructure"
 )
 
 // SessionRepository 会话仓储接口
 type SessionRepository interface {
-	infrastructure.Repository[*Session]
+	persistence.Repository[*Session]
 
 	// FindBySessionID 根据会话ID查找会话
 	FindBySessionID(ctx context.Context, sessionID string) (*Session, error)

@@ -7,24 +7,25 @@ import (
 
 	rbacApp "moeserver/contexts/rbac/application"
 	"moeserver/shared/infrastructure"
+	aclInfra "moeserver/shared/infrastructure/acl"
 )
 
 // AuthToRBACACL Auth上下文到RBAC上下文的防腐层
 type AuthToRBACACL struct {
-	*infrastructure.BaseAntiCorruptionLayer
+	*aclInfra.BaseAntiCorruptionLayer
 	rbacService rbacApp.RBACApplicationService
 	cache       infrastructure.Cache
-	logger      infrastructure.Logger
+	logger      aclInfra.Logger
 }
 
 // NewAuthToRBACACL 创建Auth到RBAC的防腐层
 func NewAuthToRBACACL(
 	rbacService rbacApp.RBACApplicationService,
 	cache infrastructure.Cache,
-	logger infrastructure.Logger,
+	logger aclInfra.Logger,
 ) *AuthToRBACACL {
 	return &AuthToRBACACL{
-		BaseAntiCorruptionLayer: infrastructure.NewBaseAntiCorruptionLayer("auth", "rbac", logger),
+		BaseAntiCorruptionLayer: aclInfra.NewBaseAntiCorruptionLayer("auth", "rbac", logger),
 		rbacService:             rbacService,
 		cache:                   cache,
 		logger:                  logger,
@@ -39,11 +40,11 @@ func (acl *AuthToRBACACL) GetUserPermissionsForAuth(ctx context.Context, userID 
 
 	// 首先尝试从本地缓存获取
 	cacheKey := fmt.Sprintf("auth:user_permissions:%s", userID)
-	if cached, err := acl.cache.Get(ctx, cacheKey); err == nil {
+	if cached, err := acl.cache.Get(cacheKey); err == nil {
 		if permissions, ok := cached.(*UserPermissionsForAuth); ok {
 			acl.logger.Debug("User permissions cache hit",
-				infrastructure.NewField("user_id", userID),
-				infrastructure.NewField("cache_key", cacheKey),
+				aclInfra.NewField("user_id", userID),
+				aclInfra.NewField("cache_key", cacheKey),
 			)
 			permissions.CacheHit = true
 			return permissions, nil
@@ -54,17 +55,17 @@ func (acl *AuthToRBACACL) GetUserPermissionsForAuth(ctx context.Context, userID 
 	permissions, err := acl.rbacService.GetUserPermissionsForAuth(ctx, userID)
 	if err != nil {
 		acl.logger.Error("Failed to get user permissions from RBAC service",
-			infrastructure.NewField("user_id", userID),
-			infrastructure.NewField("error", err.Error()),
+			aclInfra.NewField("user_id", userID),
+			aclInfra.NewField("error", err.Error()),
 		)
 		return nil, fmt.Errorf("failed to get user permissions: %w", err)
 	}
 
 	// 缓存结果
-	if err := acl.cache.Set(ctx, cacheKey, permissions, 10*time.Minute); err != nil {
-		acl.logger.Warn("Failed to cache user permissions",
-			infrastructure.NewField("user_id", userID),
-			infrastructure.NewField("error", err.Error()),
+	if err := acl.cache.Set(cacheKey, permissions, 10*time.Minute); err != nil {
+		acl.logger.Error("Failed to cache user permissions",
+			aclInfra.NewField("user_id", userID),
+			aclInfra.NewField("error", err.Error()),
 		)
 	}
 
@@ -87,12 +88,12 @@ func (acl *AuthToRBACACL) ValidateUserPermission(ctx context.Context, userID, pe
 
 	// 首先尝试从本地缓存获取验证结果
 	cacheKey := fmt.Sprintf("auth:permission_validation:%s:%s", userID, permission)
-	if cached, err := acl.cache.Get(ctx, cacheKey); err == nil {
+	if cached, err := acl.cache.Get(cacheKey); err == nil {
 		if result, ok := cached.(*PermissionValidationResult); ok {
 			acl.logger.Debug("Permission validation cache hit",
-				infrastructure.NewField("user_id", userID),
-				infrastructure.NewField("permission", permission),
-				infrastructure.NewField("cache_key", cacheKey),
+				aclInfra.NewField("user_id", userID),
+				aclInfra.NewField("permission", permission),
+				aclInfra.NewField("cache_key", cacheKey),
 			)
 			result.CacheHit = true
 			return result, nil
@@ -103,19 +104,19 @@ func (acl *AuthToRBACACL) ValidateUserPermission(ctx context.Context, userID, pe
 	result, err := acl.rbacService.ValidateUserPermissionForAuth(ctx, userID, permission)
 	if err != nil {
 		acl.logger.Error("Failed to validate user permission from RBAC service",
-			infrastructure.NewField("user_id", userID),
-			infrastructure.NewField("permission", permission),
-			infrastructure.NewField("error", err.Error()),
+			aclInfra.NewField("user_id", userID),
+			aclInfra.NewField("permission", permission),
+			aclInfra.NewField("error", err.Error()),
 		)
 		return nil, fmt.Errorf("failed to validate user permission: %w", err)
 	}
 
 	// 缓存验证结果（较短的TTL，因为权限验证结果可能变化）
-	if err := acl.cache.Set(ctx, cacheKey, result, 5*time.Minute); err != nil {
-		acl.logger.Warn("Failed to cache permission validation result",
-			infrastructure.NewField("user_id", userID),
-			infrastructure.NewField("permission", permission),
-			infrastructure.NewField("error", err.Error()),
+	if err := acl.cache.Set(cacheKey, result, 5*time.Minute); err != nil {
+		acl.logger.Error("Failed to cache permission validation result",
+			aclInfra.NewField("user_id", userID),
+			aclInfra.NewField("permission", permission),
+			aclInfra.NewField("error", err.Error()),
 		)
 	}
 
@@ -143,7 +144,7 @@ func (acl *AuthToRBACACL) BatchGetUserPermissions(ctx context.Context, userIDs [
 	// 首先尝试从缓存获取
 	for _, userID := range userIDs {
 		cacheKey := fmt.Sprintf("auth:user_permissions:%s", userID)
-		if cached, err := acl.cache.Get(ctx, cacheKey); err == nil {
+		if cached, err := acl.cache.Get(cacheKey); err == nil {
 			if permissions, ok := cached.(*UserPermissionsForAuth); ok {
 				permissions.CacheHit = true
 				result[userID] = permissions
@@ -158,8 +159,8 @@ func (acl *AuthToRBACACL) BatchGetUserPermissions(ctx context.Context, userIDs [
 		batchPermissions, err := acl.rbacService.BatchGetUserPermissions(ctx, uncachedUserIDs)
 		if err != nil {
 			acl.logger.Error("Failed to batch get user permissions from RBAC service",
-				infrastructure.NewField("user_ids", uncachedUserIDs),
-				infrastructure.NewField("error", err.Error()),
+				aclInfra.NewField("user_ids", uncachedUserIDs),
+				aclInfra.NewField("error", err.Error()),
 			)
 			return nil, fmt.Errorf("failed to batch get user permissions: %w", err)
 		}
@@ -179,10 +180,10 @@ func (acl *AuthToRBACACL) BatchGetUserPermissions(ctx context.Context, userIDs [
 			// 异步缓存结果
 			go func(uid string, perms *UserPermissionsForAuth) {
 				cacheKey := fmt.Sprintf("auth:user_permissions:%s", uid)
-				if err := acl.cache.Set(context.Background(), cacheKey, perms, 10*time.Minute); err != nil {
-					acl.logger.Warn("Failed to cache user permissions",
-						infrastructure.NewField("user_id", uid),
-						infrastructure.NewField("error", err.Error()),
+				if err := acl.cache.Set(cacheKey, perms, 10*time.Minute); err != nil {
+					acl.logger.Error("Failed to cache user permissions",
+						aclInfra.NewField("user_id", uid),
+						aclInfra.NewField("error", err.Error()),
 					)
 				}
 			}(userID, userPermissions)
@@ -190,9 +191,9 @@ func (acl *AuthToRBACACL) BatchGetUserPermissions(ctx context.Context, userIDs [
 	}
 
 	acl.logger.Debug("Batch get user permissions completed",
-		infrastructure.NewField("total_users", len(userIDs)),
-		infrastructure.NewField("cache_hits", len(userIDs)-len(uncachedUserIDs)),
-		infrastructure.NewField("cache_misses", len(uncachedUserIDs)),
+		aclInfra.NewField("total_users", len(userIDs)),
+		aclInfra.NewField("cache_hits", len(userIDs)-len(uncachedUserIDs)),
+		aclInfra.NewField("cache_misses", len(uncachedUserIDs)),
 	)
 
 	return result, nil
@@ -206,32 +207,32 @@ func (acl *AuthToRBACACL) InvalidateUserPermissionCache(ctx context.Context, use
 
 	// 清除本地缓存
 	cacheKey := fmt.Sprintf("auth:user_permissions:%s", userID)
-	if err := acl.cache.Delete(ctx, cacheKey); err != nil {
-		acl.logger.Warn("Failed to delete user permissions from local cache",
-			infrastructure.NewField("user_id", userID),
-			infrastructure.NewField("cache_key", cacheKey),
-			infrastructure.NewField("error", err.Error()),
+	if err := acl.cache.Delete(cacheKey); err != nil {
+		acl.logger.Error("Failed to delete user permissions from local cache",
+			aclInfra.NewField("user_id", userID),
+			aclInfra.NewField("cache_key", cacheKey),
+			aclInfra.NewField("error", err.Error()),
 		)
 	}
 
 	// 清除权限验证缓存（使用通配符模式，如果缓存支持的话）
 	validationCachePattern := fmt.Sprintf("auth:permission_validation:%s:*", userID)
 	acl.logger.Debug("Invalidating permission validation cache",
-		infrastructure.NewField("user_id", userID),
-		infrastructure.NewField("pattern", validationCachePattern),
+		aclInfra.NewField("user_id", userID),
+		aclInfra.NewField("pattern", validationCachePattern),
 	)
 
 	// 通知RBAC服务清除其缓存
 	if err := acl.rbacService.InvalidateUserPermissionCache(ctx, userID); err != nil {
-		acl.logger.Warn("Failed to invalidate user permission cache in RBAC service",
-			infrastructure.NewField("user_id", userID),
-			infrastructure.NewField("error", err.Error()),
+		acl.logger.Error("Failed to invalidate user permission cache in RBAC service",
+			aclInfra.NewField("user_id", userID),
+			aclInfra.NewField("error", err.Error()),
 		)
 		// 不返回错误，因为本地缓存已清除
 	}
 
 	acl.logger.Info("User permission cache invalidated",
-		infrastructure.NewField("user_id", userID),
+		aclInfra.NewField("user_id", userID),
 	)
 
 	return nil
@@ -255,7 +256,7 @@ func (acl *AuthToRBACACL) RefreshUserPermissionCache(ctx context.Context, userID
 	}
 
 	acl.logger.Info("User permission cache refreshed",
-		infrastructure.NewField("user_id", userID),
+		aclInfra.NewField("user_id", userID),
 	)
 
 	return nil
@@ -275,24 +276,11 @@ func (acl *AuthToRBACACL) GetCacheStats(ctx context.Context) (*PermissionCacheSt
 	}, nil
 }
 
-// UserPermissionsForAuth 用户权限信息（Auth上下文专用）
-type UserPermissionsForAuth struct {
-	UserID      string    `json:"user_id"`
-	Roles       []string  `json:"roles"`
-	Permissions []string  `json:"permissions"`
-	LastUpdated time.Time `json:"last_updated"`
-	CacheHit    bool      `json:"cache_hit"`
-}
-
-// PermissionValidationResult 权限验证结果
-type PermissionValidationResult struct {
-	UserID        string    `json:"user_id"`
-	Permission    string    `json:"permission"`
-	HasPermission bool      `json:"has_permission"`
-	GrantedBy     []string  `json:"granted_by"` // 授予权限的角色列表
-	ValidatedAt   time.Time `json:"validated_at"`
-	CacheHit      bool      `json:"cache_hit"`
-}
+// 使用 RBAC 上下文中定义的类型
+type (
+	UserPermissionsForAuth     = rbacApp.UserPermissionsForAuth
+	PermissionValidationResult = rbacApp.PermissionValidationResult
+)
 
 // PermissionCacheStats 权限缓存统计信息
 type PermissionCacheStats struct {

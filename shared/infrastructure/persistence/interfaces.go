@@ -56,13 +56,25 @@ type QueryBuilder interface {
 
 // Repository 仓储接口
 type Repository[T domain.AggregateRoot] interface {
+	// 基础CRUD操作
 	Save(ctx context.Context, aggregate T) error
 	FindByID(ctx context.Context, id string) (T, error)
-	FindAll(ctx context.Context) ([]T, error)
-	FindBySpecification(ctx context.Context, spec domain.Specification[T]) ([]T, error)
-	Count(ctx context.Context) (int64, error)
-	CountBySpecification(ctx context.Context, spec domain.Specification[T]) (int64, error)
 	Delete(ctx context.Context, id string) error
+	FindAll(ctx context.Context) ([]T, error)
+	Count(ctx context.Context) (int64, error)
+	Exists(ctx context.Context, id string) (bool, error)
+
+	// 规约模式支持
+	FindBySpecification(ctx context.Context, spec domain.Specification[T]) ([]T, error)
+	CountBySpecification(ctx context.Context, spec domain.Specification[T]) (int64, error)
+
+	// 批量操作
+	SaveBatch(ctx context.Context, aggregates []T) error
+	DeleteBatch(ctx context.Context, ids []string) error
+
+	// 查询支持
+	FindByIDs(ctx context.Context, ids []string) ([]T, error)
+	FindWithPagination(ctx context.Context, offset, limit int) ([]T, error)
 }
 
 // UnitOfWork 工作单元接口
@@ -75,6 +87,16 @@ type UnitOfWork interface {
 	RegisterDirty(entity domain.AggregateRoot)
 	RegisterDeleted(entity domain.AggregateRoot)
 	RegisterClean(entity domain.AggregateRoot)
+	GetNewEntities() []domain.AggregateRoot
+	GetDirtyEntities() []domain.AggregateRoot
+	GetDeletedEntities() []domain.AggregateRoot
+	Clear()
+}
+
+// TransactionManager 事务管理器接口
+type TransactionManager interface {
+	WithTransaction(ctx context.Context, fn func(ctx context.Context) error) error
+	WithUnitOfWork(ctx context.Context, fn func(ctx context.Context, uow UnitOfWork) error) error
 }
 
 // ConnectionPool 连接池接口

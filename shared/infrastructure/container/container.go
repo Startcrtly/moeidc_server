@@ -50,6 +50,7 @@ type Container interface {
 	ResolveByType(target interface{}) error
 	MustResolve(name string, target interface{})
 	MustResolveByType(target interface{})
+	Get(name string) interface{} // 添加Get方法用于简单获取服务
 	Build() error
 	IsRegistered(name string) bool
 	GetServices() map[string]*ServiceDescriptor
@@ -217,6 +218,24 @@ func (c *DefaultContainer) MustResolveByType(target interface{}) {
 	if err := c.ResolveByType(target); err != nil {
 		panic(fmt.Sprintf("failed to resolve service by type: %v", err))
 	}
+}
+
+// Get 获取服务实例（简化版本，直接返回interface{}）
+func (c *DefaultContainer) Get(name string) interface{} {
+	c.mutex.RLock()
+	defer c.mutex.RUnlock()
+
+	desc, exists := c.services[name]
+	if !exists {
+		return nil
+	}
+
+	instance, err := c.createInstance(desc)
+	if err != nil {
+		return nil
+	}
+
+	return instance
 }
 
 // IsRegistered 检查服务是否已注册

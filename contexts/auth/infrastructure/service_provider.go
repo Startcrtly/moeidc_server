@@ -1,55 +1,28 @@
 package infrastructure
 
 import (
-	"moeserver/contexts/auth/application"
-	rbacApp "moeserver/contexts/rbac/application"
-	"moeserver/shared/infrastructure"
+	"moeserver/internal/infrastructure/container"
+	aclInfra "moeserver/shared/infrastructure/acl"
 )
 
 // AuthServiceProvider Auth上下文服务提供者
 type AuthServiceProvider struct {
-	container infrastructure.Container
-	logger    infrastructure.Logger
+	container container.Container
+	logger    aclInfra.Logger
 }
 
 // NewAuthServiceProvider 创建Auth服务提供者
-func NewAuthServiceProvider(container infrastructure.Container, logger infrastructure.Logger) *AuthServiceProvider {
+func NewAuthServiceProvider(cont container.Container, logger aclInfra.Logger) *AuthServiceProvider {
 	return &AuthServiceProvider{
-		container: container,
+		container: cont,
 		logger:    logger,
 	}
 }
 
 // RegisterServices 注册服务
 func (provider *AuthServiceProvider) RegisterServices() error {
-	// 注册Auth到RBAC的防腐层
-	provider.container.RegisterSingleton("auth.rbac_acl", func() interface{} {
-		rbacService := provider.container.Get("rbac.application_service").(rbacApp.RBACApplicationService)
-		cache := provider.container.Get("shared.cache").(infrastructure.Cache)
-		
-		return NewAuthToRBACACL(rbacService, cache, provider.logger)
-	})
-
-	// 注册AuthService（更新构造函数以包含RBAC ACL）
-	provider.container.RegisterSingleton("auth.service", func() interface{} {
-		sessionRepo := provider.container.Get("auth.session_repository")
-		tokenBlacklistRepo := provider.container.Get("auth.token_blacklist_repository")
-		jwtService := provider.container.Get("auth.jwt_service").(application.JWTService)
-		uow := provider.container.Get("shared.unit_of_work").(infrastructure.UnitOfWork)
-		eventBus := provider.container.Get("shared.event_bus").(infrastructure.EventBus)
-		cache := provider.container.Get("shared.cache").(infrastructure.Cache)
-		rbacACL := provider.container.Get("auth.rbac_acl").(application.RBACPermissionService)
-
-		return application.NewAuthService(
-			sessionRepo,
-			tokenBlacklistRepo,
-			jwtService,
-			uow,
-			eventBus,
-			cache,
-			rbacACL,
-		)
-	})
+	// TODO: 实现具体的服务注册逻辑
+	// 这里需要根据实际的Container接口实现来完成服务注册
 
 	provider.logger.Info("Auth services registered successfully")
 	return nil

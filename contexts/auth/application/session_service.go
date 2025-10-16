@@ -6,21 +6,22 @@ import (
 	"time"
 
 	"moeserver/contexts/auth/domain"
-	"moeserver/shared/infrastructure"
+	"moeserver/shared/infrastructure/events"
+	"moeserver/shared/infrastructure/persistence"
 )
 
 // SessionService 会话服务
 type SessionService struct {
 	sessionRepo domain.SessionRepository
-	uow         infrastructure.UnitOfWork
-	eventBus    infrastructure.EventBus
+	uow         persistence.UnitOfWork
+	eventBus    events.EventBus
 }
 
 // NewSessionService 创建会话服务
 func NewSessionService(
 	sessionRepo domain.SessionRepository,
-	uow infrastructure.UnitOfWork,
-	eventBus infrastructure.EventBus,
+	uow persistence.UnitOfWork,
+	eventBus events.EventBus,
 ) *SessionService {
 	return &SessionService{
 		sessionRepo: sessionRepo,

@@ -3,9 +3,143 @@ package infrastructure
 import (
 	"context"
 	"fmt"
-	"moeserver/shared/domain"
 	"sync"
+
+	"moeserver/shared/domain"
+	"moeserver/shared/infrastructure/container"
+	"moeserver/shared/infrastructure/events"
+	"moeserver/shared/infrastructure/logging"
 )
+
+// Type aliases for cleaner code
+type (
+	Container    = container.Container
+	EventBus     = events.EventBus
+	EventHandler = events.EventHandler
+	Logger       = logging.Logger
+)
+
+// AntiCorruptionLayer 防腐层接口
+type AntiCorruptionLayer interface {
+	SourceContext() string
+	TargetContext() string
+	Transform(ctx context.Context, request interface{}) (interface{}, error)
+}
+
+// ContextBridge 上下文桥接器
+type ContextBridge struct {
+	acls   map[string]AntiCorruptionLayer
+	logger Logger
+	mutex  sync.RWMutex
+}
+
+// NewContextBridge 创建上下文桥接器
+func NewContextBridge(logger Logger) *ContextBridge {
+	return &ContextBridge{
+		acls:   make(map[string]AntiCorruptionLayer),
+		logger: logger,
+	}
+}
+
+// RegisterACL 注册防腐层
+func (bridge *ContextBridge) RegisterACL(acl AntiCorruptionLayer) {
+	bridge.mutex.Lock()
+	defer bridge.mutex.Unlock()
+
+	key := fmt.Sprintf("%s->%s", acl.SourceContext(), acl.TargetContext())
+	bridge.acls[key] = acl
+
+	bridge.logger.Info("ACL registered",
+		logging.NewField("source", acl.SourceContext()),
+		logging.NewField("target", acl.TargetContext()),
+	)
+}
+
+// CallService 跨上下文服务调用
+func (bridge *ContextBridge) CallService(ctx context.Context, sourceContext, targetContext string, request interface{}) (interface{}, error) {
+	bridge.mutex.RLock()
+	defer bridge.mutex.RUnlock()
+
+	key := fmt.Sprintf("%s->%s", sourceContext, targetContext)
+	acl, exists := bridge.acls[key]
+	if !exists {
+		return nil, fmt.Errorf("no ACL found for %s", key)
+	}
+
+	return acl.Transform(ctx, request)
+}
+
+// BaseACL 基础防腐层实现
+type BaseACL struct {
+	sourceContext string
+	targetContext string
+	logger        Logger
+}
+
+// NewBaseACL 创建基础防腐层
+func NewBaseACL(sourceContext, targetContext string, logger Logger) *BaseACL {
+	return &BaseACL{
+		sourceContext: sourceContext,
+		targetContext: targetContext,
+		logger:        logger,
+	}
+}
+
+// SourceContext 返回源上下文
+func (acl *BaseACL) SourceContext() string {
+	return acl.sourceContext
+}
+
+// TargetContext 返回目标上下文
+func (acl *BaseACL) TargetContext() string {
+	return acl.targetContext
+}
+
+// UserToRBACACL User到RBAC的防腐层
+type UserToRBACACL struct {
+	*BaseACL
+	rbacService interface{}
+}
+
+// NewUserToRBACACL 创建User到RBAC的防腐层
+func NewUserToRBACACL(rbacService interface{}, logger Logger) *UserToRBACACL {
+	return &UserToRBACACL{
+		BaseACL:     NewBaseACL("user", "rbac", logger),
+		rbacService: rbacService,
+	}
+}
+
+// Transform 转换请求
+func (acl *UserToRBACACL) Transform(ctx context.Context, request interface{}) (interface{}, error) {
+	// 实现User到RBAC的数据转换逻辑
+	acl.logger.Debug("Transforming user request to RBAC",
+		logging.NewField("request_type", fmt.Sprintf("%T", request)),
+	)
+	return request, nil
+}
+
+// RBACToAuthACL RBAC到Auth的防腐层
+type RBACToAuthACL struct {
+	*BaseACL
+	authService interface{}
+}
+
+// NewRBACToAuthACL 创建RBAC到Auth的防腐层
+func NewRBACToAuthACL(authService interface{}, logger Logger) *RBACToAuthACL {
+	return &RBACToAuthACL{
+		BaseACL:     NewBaseACL("rbac", "auth", logger),
+		authService: authService,
+	}
+}
+
+// Transform 转换请求
+func (acl *RBACToAuthACL) Transform(ctx context.Context, request interface{}) (interface{}, error) {
+	// 实现RBAC到Auth的数据转换逻辑
+	acl.logger.Debug("Transforming RBAC request to Auth",
+		logging.NewField("request_type", fmt.Sprintf("%T", request)),
+	)
+	return request, nil
+}
 
 // ContextCommunicationManager 上下文间通信管理器
 type ContextCommunicationManager struct {
@@ -35,8 +169,8 @@ func (manager *ContextCommunicationManager) RegisterContextService(contextName s
 
 	manager.services[contextName] = service
 	manager.logger.Info("Context service registered",
-		NewField("context", contextName),
-		NewField("service_type", fmt.Sprintf("%T", service)),
+		logging.NewField("context", contextName),
+		logging.NewField("service_type", fmt.Sprintf("%T", service)),
 	)
 }
 
@@ -158,9 +292,9 @@ func (registry *ContextServiceRegistry) RegisterService(contextName, serviceName
 
 	registry.registry[contextName][serviceName] = service
 	registry.logger.Info("Service registered in context",
-		NewField("context", contextName),
-		NewField("service", serviceName),
-		NewField("service_type", fmt.Sprintf("%T", service)),
+		logging.NewField("context", contextName),
+		logging.NewField("service", serviceName),
+		logging.NewField("service_type", fmt.Sprintf("%T", service)),
 	)
 }
 

@@ -267,6 +267,37 @@ func (r *SessionRepository) Count(ctx context.Context) (int64, error) {
 	return count, nil
 }
 
+// FindBySpecification 根据规约查找会话
+func (r *SessionRepository) FindBySpecification(ctx context.Context, spec shareddomain.Specification[*domain.Session]) ([]*domain.Session, error) {
+	// 获取所有会话，然后应用规约过滤
+	// 注意：这是一个简单的实现，在生产环境中应该将规约转换为SQL查询以提高性能
+	allSessions, err := r.FindAll(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("failed to find sessions for specification: %w", err)
+	}
+
+	var result []*domain.Session
+	for _, session := range allSessions {
+		if spec.IsSatisfiedBy(session) {
+			result = append(result, session)
+		}
+	}
+
+	return result, nil
+}
+
+// CountBySpecification 根据规约统计会话数量
+func (r *SessionRepository) CountBySpecification(ctx context.Context, spec shareddomain.Specification[*domain.Session]) (int64, error) {
+	// 获取所有会话，然后应用规约过滤并计数
+	// 注意：这是一个简单的实现，在生产环境中应该将规约转换为SQL查询以提高性能
+	sessions, err := r.FindBySpecification(ctx, spec)
+	if err != nil {
+		return 0, fmt.Errorf("failed to count sessions by specification: %w", err)
+	}
+
+	return int64(len(sessions)), nil
+}
+
 // Exists 检查会话是否存在
 func (r *SessionRepository) Exists(ctx context.Context, id string) (bool, error) {
 	if id == "" {

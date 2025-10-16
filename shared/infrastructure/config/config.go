@@ -30,6 +30,7 @@ type ServerConfig struct {
 
 // DatabaseConfig 数据库配置
 type DatabaseConfig struct {
+	Driver          string        `yaml:"driver" json:"driver"`
 	Host            string        `yaml:"host" json:"host"`
 	Port            int           `yaml:"port" json:"port"`
 	Database        string        `yaml:"database" json:"database"`
@@ -79,17 +80,17 @@ type LoggingConfig struct {
 
 // SecurityConfig 安全配置
 type SecurityConfig struct {
-	JWTSecret           string        `yaml:"jwt_secret" json:"jwt_secret"`
-	JWTExpiration       time.Duration `yaml:"jwt_expiration" json:"jwt_expiration"`
-	RefreshExpiration   time.Duration `yaml:"refresh_expiration" json:"refresh_expiration"`
-	PasswordMinLength   int           `yaml:"password_min_length" json:"password_min_length"`
-	PasswordRequireUpper bool         `yaml:"password_require_upper" json:"password_require_upper"`
-	PasswordRequireLower bool         `yaml:"password_require_lower" json:"password_require_lower"`
-	PasswordRequireDigit bool         `yaml:"password_require_digit" json:"password_require_digit"`
-	PasswordRequireSymbol bool        `yaml:"password_require_symbol" json:"password_require_symbol"`
-	RateLimitEnabled    bool          `yaml:"rate_limit_enabled" json:"rate_limit_enabled"`
-	RateLimitRequests   int           `yaml:"rate_limit_requests" json:"rate_limit_requests"`
-	RateLimitWindow     time.Duration `yaml:"rate_limit_window" json:"rate_limit_window"`
+	JWTSecret             string        `yaml:"jwt_secret" json:"jwt_secret"`
+	JWTExpiration         time.Duration `yaml:"jwt_expiration" json:"jwt_expiration"`
+	RefreshExpiration     time.Duration `yaml:"refresh_expiration" json:"refresh_expiration"`
+	PasswordMinLength     int           `yaml:"password_min_length" json:"password_min_length"`
+	PasswordRequireUpper  bool          `yaml:"password_require_upper" json:"password_require_upper"`
+	PasswordRequireLower  bool          `yaml:"password_require_lower" json:"password_require_lower"`
+	PasswordRequireDigit  bool          `yaml:"password_require_digit" json:"password_require_digit"`
+	PasswordRequireSymbol bool          `yaml:"password_require_symbol" json:"password_require_symbol"`
+	RateLimitEnabled      bool          `yaml:"rate_limit_enabled" json:"rate_limit_enabled"`
+	RateLimitRequests     int           `yaml:"rate_limit_requests" json:"rate_limit_requests"`
+	RateLimitWindow       time.Duration `yaml:"rate_limit_window" json:"rate_limit_window"`
 }
 
 // DefaultConfig 默认配置

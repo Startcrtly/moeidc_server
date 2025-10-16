@@ -17,6 +17,11 @@ type RBACApplicationService interface {
 	GetUserPermissions(ctx context.Context, userID string) ([]string, error)
 	ValidateAPIAccess(ctx context.Context, userID string, resource string, action string) error
 
+	// Auth上下文专用方法
+	GetUserPermissionsForAuth(ctx context.Context, userID string) (*UserPermissionsForAuth, error)
+	ValidateUserPermissionForAuth(ctx context.Context, userID string, permission string) (*PermissionValidationResult, error)
+	BatchGetUserPermissions(ctx context.Context, userIDs []string) (map[string][]string, error)
+
 	// CreateRole 角色管理相关
 	CreateRole(ctx context.Context, req *CreateRoleRequest) (*RoleResponse, error)
 	UpdateRole(ctx context.Context, req *UpdateRoleRequest) (*RoleResponse, error)
@@ -103,6 +108,83 @@ func (s *RBACApplicationServiceImpl) GetUserPermissions(ctx context.Context, use
 // ValidateAPIAccess 验证API访问权限
 func (s *RBACApplicationServiceImpl) ValidateAPIAccess(ctx context.Context, userID string, resource string, action string) error {
 	return s.authorizationService.ValidateAPIAccess(ctx, userID, resource, action)
+}
+
+// GetUserPermissionsForAuth 获取用户权限信息用于认证
+func (s *RBACApplicationServiceImpl) GetUserPermissionsForAuth(ctx context.Context, userID string) (*UserPermissionsForAuth, error) {
+	// 获取用户权限
+	permissions, err := s.authorizationService.GetUserPermissions(ctx, userID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get user permissions: %w", err)
+	}
+
+	// 获取用户角色
+	userRoles, err := s.GetUserRoles(ctx, userID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get user roles: %w", err)
+	}
+
+	// 提取角色名称
+	roleNames := make([]string, len(userRoles.RoleAssignments))
+	for i, assignment := range userRoles.RoleAssignments {
+		roleNames[i] = assignment.RoleName
+	}
+
+	return &UserPermissionsForAuth{
+		UserID:      userID,
+		Roles:       roleNames,
+		Permissions: permissions,
+		LastUpdated: time.Now(),
+		CacheHit:    false,
+	}, nil
+}
+
+// ValidateUserPermissionForAuth 验证用户权限用于认证
+func (s *RBACApplicationServiceImpl) ValidateUserPermissionForAuth(ctx context.Context, userID string, permission string) (*PermissionValidationResult, error) {
+	// 检查用户是否拥有权限
+	hasPermission, err := s.authorizationService.HasPermission(ctx, userID, permission)
+	if err != nil {
+		return nil, fmt.Errorf("failed to validate user permission: %w", err)
+	}
+
+	// 获取授予权限的角色（简化实现）
+	var grantedBy []string
+	if hasPermission {
+		userRoles, err := s.GetUserRoles(ctx, userID)
+		if err == nil {
+			for _, assignment := range userRoles.RoleAssignments {
+				if assignment.IsActive {
+					grantedBy = append(grantedBy, assignment.RoleName)
+				}
+			}
+		}
+	}
+
+	return &PermissionValidationResult{
+		UserID:        userID,
+		Permission:    permission,
+		HasPermission: hasPermission,
+		GrantedBy:     grantedBy,
+		ValidatedAt:   time.Now(),
+		CacheHit:      false,
+	}, nil
+}
+
+// BatchGetUserPermissions 批量获取用户权限
+func (s *RBACApplicationServiceImpl) BatchGetUserPermissions(ctx context.Context, userIDs []string) (map[string][]string, error) {
+	result := make(map[string][]string)
+
+	for _, userID := range userIDs {
+		permissions, err := s.authorizationService.GetUserPermissions(ctx, userID)
+		if err != nil {
+			// 记录错误但继续处理其他用户
+			s.auditLogger.LogPermissionCheck(ctx, userID, "", false, fmt.Sprintf("failed to get permissions: %v", err))
+			continue
+		}
+		result[userID] = permissions
+	}
+
+	return result, nil
 }
 
 // ============================================================================

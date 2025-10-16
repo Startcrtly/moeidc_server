@@ -34,9 +34,3 @@ type Cache interface {
 	Exists(key string) (bool, error)
 	Clear() error
 }
-
-// HealthChecker 健康检查器接口
-type HealthChecker interface {
-	Name() string
-	Check() error
-}

@@ -5,8 +5,8 @@ import (
 	"time"
 )
 
-// RBACApplicationService RBAC上下文对外提供的应用服务接口
-type RBACApplicationService interface {
+// RBACAuthService RBAC上下文对外提供的认证服务接口
+type RBACAuthService interface {
 	// 权限验证相关
 	HasPermission(ctx context.Context, userID string, permission string) (bool, error)
 	HasAnyPermission(ctx context.Context, userID string, permissions []string) (bool, error)
@@ -77,14 +77,6 @@ type PermissionCacheStats struct {
 	LastUpdated               time.Time `json:"last_updated"`
 }
 
-// AssignRoleRequest 分配角色请求
-type AssignRoleRequest struct {
-	UserID     string     `json:"user_id"`
-	RoleID     string     `json:"role_id"`
-	AssignedBy string     `json:"assigned_by"`
-	ExpiresAt  *time.Time `json:"expires_at,omitempty"`
-}
-
 // RoleInfo 角色信息
 type RoleInfo struct {
 	ID          string `json:"id"`
@@ -95,9 +87,19 @@ type RoleInfo struct {
 
 // RoleService 角色服务接口
 type RoleService interface {
+	// 角色CRUD操作
+	CreateRole(ctx context.Context, req *CreateRoleRequest) (*RoleResponse, error)
+	UpdateRole(ctx context.Context, req *UpdateRoleRequest) (*RoleResponse, error)
+	DeleteRole(ctx context.Context, roleID string) error
+	GetRole(ctx context.Context, roleID string) (*RoleResponse, error)
+	ListRoles(ctx context.Context, req *ListRolesRequest) (*ListRolesResponse, error)
+
+	// 角色查询操作
 	GetRoleByID(ctx context.Context, roleID string) (*RoleInfo, error)
+	GetDefaultRoles(ctx context.Context) ([]*RoleInfo, error)
+
+	// 用户角色操作
 	AssignRoleToUser(ctx context.Context, request *AssignRoleRequest) error
 	RemoveRoleFromUser(ctx context.Context, userID, roleID, removedBy string) error
 	GetUserRoles(ctx context.Context, userID string) ([]*RoleInfo, error)
-	GetDefaultRoles(ctx context.Context) ([]*RoleInfo, error)
 }

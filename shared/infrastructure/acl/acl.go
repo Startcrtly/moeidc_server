@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"moeserver/shared/infrastructure/logging"
 )
 
 // AntiCorruptionLayer 防腐层接口
@@ -18,23 +19,14 @@ type AntiCorruptionLayer interface {
 	GetTargetContext() string
 }
 
-// Logger 简单日志接口
-type Logger interface {
-	Debug(msg string, fields ...Field)
-	Info(msg string, fields ...Field)
-	Error(msg string, fields ...Field)
-}
+// Logger 使用统一的日志接口
+type Logger = logging.Logger
 
-// Field 日志字段
-type Field struct {
-	Key   string
-	Value interface{}
-}
+// Field 使用统一的日志字段
+type Field = logging.Field
 
 // NewField 创建日志字段
-func NewField(key string, value interface{}) Field {
-	return Field{Key: key, Value: value}
-}
+var NewField = logging.NewField
 
 // SimpleLogger 简单日志实现
 type SimpleLogger struct{}

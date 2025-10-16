@@ -8,6 +8,7 @@ import (
 	"moeserver/contexts/rbac/domain"
 	sharedDomain "moeserver/shared/domain"
 	"moeserver/shared/infrastructure"
+	"moeserver/shared/infrastructure/logging"
 )
 
 // RoleServiceImpl 角色服务实现
@@ -115,9 +116,9 @@ func (s *RoleServiceImpl) AssignRoleToUser(ctx context.Context, request *AssignR
 	if len(events) > 0 {
 		if err := s.eventBus.Publish(ctx, events...); err != nil {
 			s.logger.Warn("Failed to publish domain events",
-				infrastructure.NewField("user_id", request.UserID),
-				infrastructure.NewField("role_id", request.RoleID),
-				infrastructure.NewField("error", err.Error()),
+				logging.NewField("user_id", request.UserID),
+				logging.NewField("role_id", request.RoleID),
+				logging.NewField("error", err.Error()),
 			)
 		}
 	}
@@ -126,9 +127,9 @@ func (s *RoleServiceImpl) AssignRoleToUser(ctx context.Context, request *AssignR
 	s.auditLogger.LogRoleAssignment(ctx, request.UserID, request.RoleID, request.AssignedBy, "Role assigned to user")
 
 	s.logger.Info("Role assigned to user successfully",
-		infrastructure.NewField("user_id", request.UserID),
-		infrastructure.NewField("role_id", request.RoleID),
-		infrastructure.NewField("assigned_by", request.AssignedBy),
+		logging.NewField("user_id", request.UserID),
+		logging.NewField("role_id", request.RoleID),
+		logging.NewField("assigned_by", request.AssignedBy),
 	)
 
 	return nil
@@ -181,9 +182,9 @@ func (s *RoleServiceImpl) RemoveRoleFromUser(ctx context.Context, userID, roleID
 	if len(events) > 0 {
 		if err := s.eventBus.Publish(ctx, events...); err != nil {
 			s.logger.Warn("Failed to publish domain events",
-				infrastructure.NewField("user_id", userID),
-				infrastructure.NewField("role_id", roleID),
-				infrastructure.NewField("error", err.Error()),
+				logging.NewField("user_id", userID),
+				logging.NewField("role_id", roleID),
+				logging.NewField("error", err.Error()),
 			)
 		}
 	}
@@ -192,9 +193,9 @@ func (s *RoleServiceImpl) RemoveRoleFromUser(ctx context.Context, userID, roleID
 	s.auditLogger.LogRoleRemoval(ctx, userID, roleID, removedBy, "Role removed from user")
 
 	s.logger.Info("Role removed from user successfully",
-		infrastructure.NewField("user_id", userID),
-		infrastructure.NewField("role_id", roleID),
-		infrastructure.NewField("removed_by", removedBy),
+		logging.NewField("user_id", userID),
+		logging.NewField("role_id", roleID),
+		logging.NewField("removed_by", removedBy),
 	)
 
 	return nil
@@ -223,8 +224,8 @@ func (s *RoleServiceImpl) GetUserRoles(ctx context.Context, userID string) ([]*R
 		role, err := s.rbacRepo.FindRoleByID(ctx, userRole.RoleID())
 		if err != nil {
 			s.logger.Warn("Failed to find role details",
-				infrastructure.NewField("role_id", userRole.RoleID().Value()),
-				infrastructure.NewField("error", err.Error()),
+				logging.NewField("role_id", userRole.RoleID().Value()),
+				logging.NewField("error", err.Error()),
 			)
 			continue
 		}
@@ -251,8 +252,8 @@ func (s *RoleServiceImpl) GetDefaultRoles(ctx context.Context) ([]*RoleInfo, err
 		role, err := s.rbacRepo.FindRoleByName(ctx, roleName)
 		if err != nil {
 			s.logger.Warn("Default role not found",
-				infrastructure.NewField("role_name", roleName),
-				infrastructure.NewField("error", err.Error()),
+				logging.NewField("role_name", roleName),
+				logging.NewField("error", err.Error()),
 			)
 			continue
 		}

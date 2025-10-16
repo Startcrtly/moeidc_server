@@ -3,6 +3,9 @@ package infrastructure
 import (
 	"context"
 	"fmt"
+	"moeserver/shared/infrastructure/container"
+	"moeserver/shared/infrastructure/events"
+	"moeserver/shared/infrastructure/logging"
 	"os"
 	"os/signal"
 	"syscall"
@@ -15,42 +18,42 @@ type Application interface {
 	Configure() error
 	Start(ctx context.Context) error
 	Stop(ctx context.Context) error
-	GetContainer() Container
+	GetContainer() container.Container
 }
 
 // ApplicationBuilder 应用程序构建器
 type ApplicationBuilder struct {
-	container Container
-	manager   *ServiceProviderManager
-	services  []func(Container) error
+	container container.Container
+	manager   *container.ServiceProviderManager
+	services  []func(container.Container) error
 	config    Config
-	logger    Logger
+	logger    logging.Logger
 }
 
 // NewApplicationBuilder 创建应用程序构建器
 func NewApplicationBuilder() *ApplicationBuilder {
-	container := NewContainer()
+	cont := container.NewContainer()
 	return &ApplicationBuilder{
-		container: container,
-		manager:   NewServiceProviderManager(container),
-		services:  make([]func(Container) error, 0),
+		container: cont,
+		manager:   container.NewServiceProviderManager(cont),
+		services:  make([]func(container.Container) error, 0),
 	}
 }
 
 // AddServiceProvider 添加服务提供者
-func (b *ApplicationBuilder) AddServiceProvider(provider ServiceProvider) *ApplicationBuilder {
+func (b *ApplicationBuilder) AddServiceProvider(provider container.ServiceProvider) *ApplicationBuilder {
 	b.manager.AddProvider(provider)
 	return b
 }
 
 // AddService 添加服务注册函数
-func (b *ApplicationBuilder) AddService(serviceFunc func(Container) error) *ApplicationBuilder {
+func (b *ApplicationBuilder) AddService(serviceFunc func(container.Container) error) *ApplicationBuilder {
 	b.services = append(b.services, serviceFunc)
 	return b
 }
 
 // ConfigureServices 配置服务
-func (b *ApplicationBuilder) ConfigureServices(configFunc func(Container) error) *ApplicationBuilder {
+func (b *ApplicationBuilder) ConfigureServices(configFunc func(container.Container) error) *ApplicationBuilder {
 	return b.AddService(configFunc)
 }
 
@@ -61,7 +64,7 @@ func (b *ApplicationBuilder) WithConfig(config Config) *ApplicationBuilder {
 }
 
 // WithLogger 设置日志器
-func (b *ApplicationBuilder) WithLogger(logger Logger) *ApplicationBuilder {
+func (b *ApplicationBuilder) WithLogger(logger logging.Logger) *ApplicationBuilder {
 	b.logger = logger
 	return b
 }
@@ -117,7 +120,7 @@ func (b *ApplicationBuilder) registerBaseServices() error {
 
 	// 注册日志服务
 	if b.logger != nil {
-		err := b.container.RegisterSingleton("logger", func() Logger {
+		err := b.container.RegisterSingleton("logger", func() logging.Logger {
 			return b.logger
 		})
 		if err != nil {
@@ -130,15 +133,15 @@ func (b *ApplicationBuilder) registerBaseServices() error {
 
 // DefaultApplication 默认应用程序实现
 type DefaultApplication struct {
-	container Container
-	manager   *ServiceProviderManager
+	container container.Container
+	manager   *container.ServiceProviderManager
 	config    Config
-	logger    Logger
+	logger    logging.Logger
 	running   bool
 }
 
 // GetContainer 获取容器
-func (a *DefaultApplication) GetContainer() Container {
+func (a *DefaultApplication) GetContainer() container.Container {
 	return a.container
 }
 
@@ -175,7 +178,7 @@ func (a *DefaultApplication) Start(ctx context.Context) error {
 	}
 
 	// 启动事件总线
-	var eventBus EventBus
+	var eventBus events.EventBus
 	if err := a.container.Resolve("event_bus", &eventBus); err == nil {
 		if err := eventBus.Start(ctx); err != nil {
 			return fmt.Errorf("failed to start event bus: %w", err)
@@ -202,15 +205,15 @@ func (a *DefaultApplication) Stop(ctx context.Context) error {
 	var commManager *ContextCommunicationManager
 	if err := a.container.Resolve("context_communication_manager", &commManager); err == nil {
 		if err := commManager.Stop(ctx); err != nil {
-			a.logger.Error("Failed to stop context communication manager", NewField("error", err.Error()))
+			a.logger.Error("Failed to stop context communication manager", logging.NewField("error", err.Error()))
 		}
 	}
 
 	// 停止事件总线
-	var eventBus EventBus
+	var eventBus events.EventBus
 	if err := a.container.Resolve("event_bus", &eventBus); err == nil {
 		if err := eventBus.Stop(ctx); err != nil {
-			a.logger.Error("Failed to stop event bus", NewField("error", err.Error()))
+			a.logger.Error("Failed to stop event bus", logging.NewField("error", err.Error()))
 		}
 	}
 
@@ -309,11 +312,11 @@ type HealthChecker interface {
 // HealthCheckManager 健康检查管理器
 type HealthCheckManager struct {
 	checkers []HealthChecker
-	logger   Logger
+	logger   logging.Logger
 }
 
 // NewHealthCheckManager 创建健康检查管理器
-func NewHealthCheckManager(logger Logger) *HealthCheckManager {
+func NewHealthCheckManager(logger logging.Logger) *HealthCheckManager {
 	return &HealthCheckManager{
 		checkers: make([]HealthChecker, 0),
 		logger:   logger,
@@ -323,7 +326,7 @@ func NewHealthCheckManager(logger Logger) *HealthCheckManager {
 // AddChecker 添加健康检查器
 func (manager *HealthCheckManager) AddChecker(checker HealthChecker) {
 	manager.checkers = append(manager.checkers, checker)
-	manager.logger.Info("Health checker added", NewField("checker", checker.Name()))
+	manager.logger.Info("Health checker added", logging.NewField("checker", checker.Name()))
 }
 
 // CheckAll 执行所有健康检查
@@ -336,11 +339,11 @@ func (manager *HealthCheckManager) CheckAll(ctx context.Context) map[string]erro
 
 		if err != nil {
 			manager.logger.Error("Health check failed",
-				NewField("checker", checker.Name()),
-				NewField("error", err.Error()),
+				logging.NewField("checker", checker.Name()),
+				logging.NewField("error", err.Error()),
 			)
 		} else {
-			manager.logger.Debug("Health check passed", NewField("checker", checker.Name()))
+			manager.logger.Debug("Health check passed", logging.NewField("checker", checker.Name()))
 		}
 	}
 

@@ -9,17 +9,17 @@ import (
 type RBACPermissionService interface {
 	// 获取用户权限信息用于认证
 	GetUserPermissionsForAuth(ctx context.Context, userID string) (*UserPermissionsForAuth, error)
-	
+
 	// 验证用户权限
 	ValidateUserPermission(ctx context.Context, userID, permission string) (*PermissionValidationResult, error)
-	
+
 	// 批量获取用户权限（优化性能）
 	BatchGetUserPermissions(ctx context.Context, userIDs []string) (map[string]*UserPermissionsForAuth, error)
-	
+
 	// 缓存管理
 	InvalidateUserPermissionCache(ctx context.Context, userID string) error
 	RefreshUserPermissionCache(ctx context.Context, userID string) error
-	
+
 	// 缓存统计
 	GetCacheStats(ctx context.Context) (*PermissionCacheStats, error)
 }
@@ -47,8 +47,8 @@ type PermissionValidationResult struct {
 type PermissionCacheStats struct {
 	UserPermissionCount       int       `json:"user_permission_count"`
 	PermissionValidationCount int       `json:"permission_validation_count"`
-	CacheHitRatio            float64   `json:"cache_hit_ratio"`
-	TotalRequests            int64     `json:"total_requests"`
-	CacheHits                int64     `json:"cache_hits"`
-	LastUpdated              time.Time `json:"last_updated"`
+	CacheHitRatio             float64   `json:"cache_hit_ratio"`
+	TotalRequests             int64     `json:"total_requests"`
+	CacheHits                 int64     `json:"cache_hits"`
+	LastUpdated               time.Time `json:"last_updated"`
 }
