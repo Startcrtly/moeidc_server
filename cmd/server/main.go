@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"moeserver/configs"
-	authInfra "moeserver/contexts/auth/infrastructure"
-	userInfra "moeserver/contexts/user/infrastructure"
+	authInfra "moeserver/internal/contexts/auth/infrastructure"
+	userInfra "moeserver/internal/contexts/user/infrastructure"
 	"moeserver/shared/domain"
 	sharedInfra "moeserver/shared/infrastructure"
 	"moeserver/shared/infrastructure/events"

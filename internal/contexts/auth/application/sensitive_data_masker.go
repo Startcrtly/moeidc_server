@@ -1,7 +1,10 @@
 package application
 
 import (
+	"fmt"
+	"net"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -80,31 +83,168 @@ func (m *SensitiveDataMasker) MaskPassword(password string) string {
 }
 
 // MaskIPAddress 脱敏IP地址
-// 示例: 192.168.1.100 -> 192.168.*.***
+// 示例: 
+// IPv4: 192.168.1.100 -> 192.168.*.***
+// IPv6: 2001:0db8:85a3:0000:0000:8a2e:0370:7334 -> 2001:0db8:****:****:****:****:****:****
 func (m *SensitiveDataMasker) MaskIPAddress(ip string) string {
 	if ip == "" {
 		return ""
 	}
 
+	// 去除可能的端口号
+	cleanIP := m.extractIPFromAddress(ip)
+
 	// IPv4 地址脱敏
-	ipv4Regex := regexp.MustCompile(`^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$`)
-	if ipv4Regex.MatchString(ip) {
-		parts := strings.Split(ip, ".")
-		if len(parts) == 4 {
-			return parts[0] + "." + parts[1] + ".***.***"
-		}
+	if m.isIPv4(cleanIP) {
+		return m.maskIPv4(cleanIP)
 	}
 
-	// IPv6 地址脱敏（简化处理）
-	if strings.Contains(ip, ":") {
-		parts := strings.Split(ip, ":")
-		if len(parts) >= 2 {
-			return parts[0] + ":" + parts[1] + ":****:****"
-		}
+	// IPv6 地址脱敏
+	if m.isIPv6(cleanIP) {
+		return m.maskIPv6(cleanIP)
 	}
 
 	// 其他情况
 	return m.maskString(ip, 2, 2)
+}
+
+// extractIPFromAddress 从地址中提取IP（去除端口号）
+func (m *SensitiveDataMasker) extractIPFromAddress(address string) string {
+	// 处理 IPv6 地址带端口的情况: [2001:db8::1]:8080
+	if strings.HasPrefix(address, "[") && strings.Contains(address, "]:") {
+		endBracket := strings.Index(address, "]:")
+		if endBracket > 0 {
+			return address[1:endBracket]
+		}
+	}
+
+	// 处理 IPv4 地址带端口的情况: 192.168.1.1:8080
+	if strings.Contains(address, ":") && !strings.Contains(address, "::") {
+		parts := strings.Split(address, ":")
+		if len(parts) == 2 && m.isIPv4(parts[0]) {
+			return parts[0]
+		}
+	}
+
+	return address
+}
+
+// isIPv4 检查是否为IPv4地址
+func (m *SensitiveDataMasker) isIPv4(ip string) bool {
+	ipv4Regex := regexp.MustCompile(`^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$`)
+	if !ipv4Regex.MatchString(ip) {
+		return false
+	}
+
+	// 验证每个数字段是否在有效范围内
+	parts := strings.Split(ip, ".")
+	for _, part := range parts {
+		if num, err := strconv.Atoi(part); err != nil || num < 0 || num > 255 {
+			return false
+		}
+	}
+	return true
+}
+
+// isIPv6 检查是否为IPv6地址
+func (m *SensitiveDataMasker) isIPv6(ip string) bool {
+	// 基本格式检查
+	if !strings.Contains(ip, ":") {
+		return false
+	}
+
+	// 使用Go标准库验证IPv6格式
+	parsedIP := net.ParseIP(ip)
+	return parsedIP != nil && parsedIP.To4() == nil
+}
+
+// maskIPv4 脱敏IPv4地址
+func (m *SensitiveDataMasker) maskIPv4(ip string) string {
+	parts := strings.Split(ip, ".")
+	if len(parts) == 4 {
+		return parts[0] + "." + parts[1] + ".***.***"
+	}
+	return m.maskString(ip, 2, 2)
+}
+
+// maskIPv6 脱敏IPv6地址
+func (m *SensitiveDataMasker) maskIPv6(ip string) string {
+	// 处理IPv6地址的各种格式
+	
+	// 检查是否包含IPv4映射 (::ffff:192.168.1.1)
+	if strings.Contains(strings.ToLower(ip), "::ffff:") {
+		return m.maskIPv6WithIPv4Mapping(ip)
+	}
+
+	// 标准化IPv6地址（展开压缩格式）
+	expandedIP := m.expandIPv6(ip)
+	if expandedIP == "" {
+		// 如果无法展开，使用简单脱敏
+		return m.maskIPv6Simple(ip)
+	}
+
+	// 对展开的IPv6地址进行脱敏
+	parts := strings.Split(expandedIP, ":")
+	if len(parts) == 8 {
+		// 保留前两段，其余用****替换
+		return parts[0] + ":" + parts[1] + ":****:****:****:****:****:****"
+	}
+
+	return m.maskIPv6Simple(ip)
+}
+
+// maskIPv6Simple 简单的IPv6脱敏方法
+func (m *SensitiveDataMasker) maskIPv6Simple(ip string) string {
+	parts := strings.Split(ip, ":")
+	if len(parts) >= 2 {
+		// 保留前两段
+		result := parts[0] + ":" + parts[1]
+		// 添加脱敏部分
+		for i := 2; i < len(parts); i++ {
+			result += ":****"
+		}
+		return result
+	}
+	return m.maskString(ip, 2, 2)
+}
+
+// maskIPv6WithIPv4Mapping 处理包含IPv4映射的IPv6地址
+func (m *SensitiveDataMasker) maskIPv6WithIPv4Mapping(ip string) string {
+	// 例如: ::ffff:192.168.1.1 -> ::ffff:192.168.***.***
+	lowerIP := strings.ToLower(ip)
+	ffff_index := strings.Index(lowerIP, "::ffff:")
+	if ffff_index >= 0 {
+		prefix := ip[:ffff_index+7] // 包含 "::ffff:"
+		ipv4Part := ip[ffff_index+7:]
+		if m.isIPv4(ipv4Part) {
+			return prefix + m.maskIPv4(ipv4Part)
+		}
+	}
+	return m.maskIPv6Simple(ip)
+}
+
+// expandIPv6 展开IPv6地址的压缩格式
+func (m *SensitiveDataMasker) expandIPv6(ip string) string {
+	// 使用Go标准库解析和格式化IPv6地址
+	parsedIP := net.ParseIP(ip)
+	if parsedIP == nil || parsedIP.To4() != nil {
+		return ""
+	}
+
+	// 转换为标准的16字节表示
+	ipv6Bytes := parsedIP.To16()
+	if ipv6Bytes == nil {
+		return ""
+	}
+
+	// 构建完整的IPv6地址
+	var parts []string
+	for i := 0; i < 16; i += 2 {
+		part := fmt.Sprintf("%02x%02x", ipv6Bytes[i], ipv6Bytes[i+1])
+		parts = append(parts, part)
+	}
+
+	return strings.Join(parts, ":")
 }
 
 // MaskUserAgent 脱敏User-Agent
