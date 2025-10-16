@@ -15,6 +15,7 @@ import (
 	"moeserver/shared/infrastructure/container"
 	"moeserver/shared/infrastructure/events"
 	"moeserver/shared/infrastructure/persistence"
+	"moeserver/shared/infrastructure/totp"
 
 	"gorm.io/gorm"
 )
@@ -42,6 +43,15 @@ func (provider *AuthServiceProvider) RegisterServices() error {
 	})
 	if err != nil {
 		return fmt.Errorf("failed to register session repository: %w", err)
+	}
+
+	// 注册双因子认证会话仓储
+	err = provider.container.RegisterSingleton("auth.two_factor_session_repository", func() interface{} {
+		db := provider.container.Get("database").(*gorm.DB)
+		return NewTwoFactorSessionRepository(db)
+	})
+	if err != nil {
+		return fmt.Errorf("failed to register two factor session repository: %w", err)
 	}
 
 	// 注册令牌黑名单仓储
@@ -98,11 +108,33 @@ func (provider *AuthServiceProvider) RegisterServices() error {
 		return fmt.Errorf("failed to register user authentication service: %w", err)
 	}
 
+	// 注册TOTP认证服务
+	err = provider.container.RegisterSingleton("auth.totp_auth_service", func() interface{} {
+		totpService := provider.container.Get("shared.totp_service").(totp.TOTPService)
+		twoFactorSessionRepo := provider.container.Get("auth.two_factor_session_repository").(domain.TwoFactorSessionRepository)
+		uow := provider.container.Get("shared.unit_of_work").(persistence.UnitOfWork)
+		eventBus := provider.container.Get("event_bus").(events.EventBus)
+		rbacACL := provider.container.Get("auth.rbac_permission_service").(application.RBACPermissionService)
+
+		return application.NewTOTPAuthService(
+			totpService,
+			twoFactorSessionRepo,
+			uow,
+			eventBus,
+			rbacACL,
+		)
+	})
+	if err != nil {
+		return fmt.Errorf("failed to register TOTP auth service: %w", err)
+	}
+
 	// 注册认证服务
 	err = provider.container.RegisterSingleton("auth.auth_service", func() interface{} {
 		sessionRepo := provider.container.Get("auth.session_repository").(domain.SessionRepository)
+		twoFactorSessionRepo := provider.container.Get("auth.two_factor_session_repository").(domain.TwoFactorSessionRepository)
 		tokenBlacklistRepo := provider.container.Get("auth.token_blacklist_repository").(domain.TokenBlacklistRepository)
 		jwtService := provider.container.Get("auth.jwt_service").(application.JWTService)
+		totpAuthService := provider.container.Get("auth.totp_auth_service").(*application.TOTPAuthService)
 		uow := provider.container.Get("shared.unit_of_work").(persistence.UnitOfWork)
 		eventBus := provider.container.Get("event_bus").(events.EventBus)
 		cache := provider.container.Get("cache").(infrastructure.Cache)
@@ -111,8 +143,10 @@ func (provider *AuthServiceProvider) RegisterServices() error {
 
 		return application.NewAuthService(
 			sessionRepo,
+			twoFactorSessionRepo,
 			tokenBlacklistRepo,
 			jwtService,
+			totpAuthService,
 			uow,
 			eventBus,
 			cache,
