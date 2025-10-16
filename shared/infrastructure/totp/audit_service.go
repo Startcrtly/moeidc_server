@@ -299,10 +299,11 @@ type SuspiciousActivityReport struct {
 
 // SecurityAlert 安全警报
 type SecurityAlert struct {
-	Type        string    `json:"type"`
-	Severity    string    `json:"severity"`
-	Description string    `json:"description"`
-	Timestamp   time.Time `json:"timestamp"`
+	Type        string                 `json:"type"`
+	Severity    string                 `json:"severity"`
+	Description string                 `json:"description"`
+	Timestamp   time.Time              `json:"timestamp"`
+	Metadata    map[string]interface{} `json:"metadata,omitempty"`
 }
 
 // IPBehaviorAnalysis IP行为分析

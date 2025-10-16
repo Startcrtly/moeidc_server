@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"io"
+	"moeserver/shared/infrastructure/logging"
 	"time"
 )
 
@@ -31,6 +32,13 @@ type TOTPService interface {
 	// 二维码生成
 	GenerateQRCode(secret, issuer, accountName string) ([]byte, error)
 	GenerateQRCodeURL(secret, issuer, accountName string) string
+
+	// 安全和监控功能
+	GetSecurityService() *SecurityService
+	GetMonitoringService() *MonitoringService
+	GetMonitoringIntegration() *MonitoringIntegration
+	StartMonitoring() error
+	StopMonitoring() error
 }
 
 // TOTPRepository TOTP数据仓储接口
@@ -68,6 +76,14 @@ type TOTPRepository interface {
 	// 批量操作
 	GetTOTPUsers(ctx context.Context, limit, offset int) ([]UserTOTP, error)
 	CountTOTPUsers(ctx context.Context) (int64, error)
+
+	// 统计和分析
+	GetValidationLogsByDateRange(ctx context.Context, userID string, startDate, endDate time.Time, limit int) ([]TOTPValidationLog, error)
+	GetValidationStatsByUser(ctx context.Context, userID string, days int) (*ValidationStats, error)
+	GetTopFailedIPs(ctx context.Context, hours int, limit int) ([]IPFailureStats, error)
+	GetUserAgentStats(ctx context.Context, userID string, days int) ([]UserAgentStats, error)
+	GetRecentFailedAttempts(ctx context.Context, userID string, minutes int) ([]TOTPValidationLog, error)
+	GetUniqueIPsForUser(ctx context.Context, userID string, days int) ([]string, error)
 }
 
 // TOTPCache TOTP缓存接口
@@ -82,6 +98,11 @@ type TOTPCache interface {
 	IncrementAttempts(ctx context.Context, userID string, ttl time.Duration) (int, error)
 	GetAttempts(ctx context.Context, userID string) (int, error)
 	ResetAttempts(ctx context.Context, userID string) error
+
+	// 账户锁定功能
+	SetUserLockout(ctx context.Context, userID string, ttl time.Duration) error
+	IsUserLockedOut(ctx context.Context, userID string) (bool, error)
+	RemoveUserLockout(ctx context.Context, userID string) error
 }
 
 // CryptoService 加密服务接口
@@ -92,13 +113,16 @@ type CryptoService interface {
 
 // totpService TOTP服务基础实现
 type totpService struct {
-	config     *TOTPConfig
-	generator  *TOTPGenerator
-	validator  *TOTPValidator
-	repository TOTPRepository
-	cache      TOTPCache
-	crypto     CryptoService
-	audit      *AuditService
+	config                *TOTPConfig
+	generator             *TOTPGenerator
+	validator             *TOTPValidator
+	repository            TOTPRepository
+	cache                 TOTPCache
+	crypto                CryptoService
+	audit                 *AuditService
+	security              *SecurityService
+	monitoring            *MonitoringService
+	monitoringIntegration *MonitoringIntegration
 }
 
 // NewTOTPService 创建TOTP服务实例
@@ -107,16 +131,24 @@ func NewTOTPService(
 	repository TOTPRepository,
 	cache TOTPCache,
 	crypto CryptoService,
+	logger logging.Logger,
 ) TOTPService {
 	audit := NewAuditService(repository)
+	security := NewSecurityService(config, repository, cache, audit)
+	monitoring := NewMonitoringService(config, repository, cache, audit, security)
+	monitoringIntegration := NewMonitoringIntegration(monitoring, logger, config)
+
 	return &totpService{
-		config:     config,
-		generator:  NewTOTPGenerator(config),
-		validator:  NewTOTPValidator(config),
-		repository: repository,
-		cache:      cache,
-		crypto:     crypto,
-		audit:      audit,
+		config:                config,
+		generator:             NewTOTPGenerator(config),
+		validator:             NewTOTPValidator(config),
+		repository:            repository,
+		cache:                 cache,
+		crypto:                crypto,
+		audit:                 audit,
+		security:              security,
+		monitoring:            monitoring,
+		monitoringIntegration: monitoringIntegration,
 	}
 }
 
@@ -210,21 +242,20 @@ func (s *totpService) DisableTOTP(ctx context.Context, userID string) error {
 func (s *totpService) ValidateCode(ctx context.Context, userID, code string) (*ValidationResult, error) {
 	clientInfo := GetClientInfo(ctx)
 
-	// 检查速率限制
-	attempts, err := s.cache.IncrementAttempts(ctx, userID, time.Minute)
-	if err != nil {
-		return nil, err
-	}
-
-	if attempts > s.config.MaxAttemptsPerMinute {
+	// 使用安全服务检查速率限制和账户锁定
+	if err := s.security.CheckRateLimit(ctx, userID); err != nil {
 		result := &ValidationResult{
 			Valid:  false,
 			UserID: userID,
-			Error:  "rate limit exceeded",
+			Error:  err.Error(),
 		}
-		// 记录速率限制违规
-		s.audit.LogTOTPValidation(ctx, userID, false, clientInfo.IP, clientInfo.UserAgent, "rate limit exceeded")
-		return result, ErrTOTPRateLimitExceeded
+
+		// 记录监控数据
+		s.monitoring.RecordValidationAttempt(ctx, userID, false, string(ValidationTypeTOTPCode))
+
+		// 记录安全事件
+		s.audit.LogTOTPValidation(ctx, userID, false, clientInfo.IP, clientInfo.UserAgent, err.Error())
+		return result, err
 	}
 
 	// 检查代码是否已被使用
@@ -277,10 +308,14 @@ func (s *totpService) ValidateCode(ctx context.Context, userID, code string) (*V
 
 	result.UserID = userID
 
-	// 如果验证成功，标记代码为已使用
+	// 处理验证结果
 	if result.Valid {
-		// 重置尝试次数
-		s.cache.ResetAttempts(ctx, userID)
+		// 记录成功尝试
+		if err := s.security.RecordSuccessfulAttempt(ctx, userID); err != nil {
+			// 记录错误但不影响验证结果
+			s.audit.LogTOTPValidation(ctx, userID, true, clientInfo.IP, clientInfo.UserAgent,
+				fmt.Sprintf("failed to record successful attempt: %v", err))
+		}
 
 		// 标记代码为已使用
 		s.cache.SetUsedCode(ctx, userID, code, time.Duration(s.config.Period)*time.Second*2)
@@ -289,7 +324,17 @@ func (s *totpService) ValidateCode(ctx context.Context, userID, code string) (*V
 		now := time.Now()
 		userTOTP.LastUsedAt = &now
 		s.repository.SaveTOTPSecret(ctx, userTOTP)
+	} else {
+		// 记录失败尝试
+		if err := s.security.RecordFailedAttempt(ctx, userID, result.Error); err != nil {
+			// 记录错误但不影响验证结果
+			s.audit.LogTOTPValidation(ctx, userID, false, clientInfo.IP, clientInfo.UserAgent,
+				fmt.Sprintf("failed to record failed attempt: %v", err))
+		}
 	}
+
+	// 记录监控数据
+	s.monitoring.RecordValidationAttempt(ctx, userID, result.Valid, string(ValidationTypeTOTPCode))
 
 	// 记录验证日志（成功或失败）
 	errorReason := ""
@@ -452,24 +497,28 @@ func (s *totpService) GenerateRecoveryCodes(ctx context.Context, userID string) 
 func (s *totpService) ValidateRecoveryCode(ctx context.Context, userID, code string) error {
 	clientInfo := GetClientInfo(ctx)
 
-	// 检查速率限制
-	attempts, err := s.cache.IncrementAttempts(ctx, userID, time.Minute)
-	if err != nil {
+	// 使用安全服务检查速率限制和账户锁定
+	if err := s.security.CheckRateLimit(ctx, userID); err != nil {
+		// 记录监控数据
+		s.monitoring.RecordValidationAttempt(ctx, userID, false, string(ValidationTypeRecoveryCode))
+
+		// 记录安全事件
+		s.audit.LogRecoveryCodeValidation(ctx, userID, false, clientInfo.IP, clientInfo.UserAgent, err.Error())
 		return err
 	}
 
-	if attempts > s.config.MaxAttemptsPerMinute {
-		// 记录速率限制违规
-		s.audit.LogRecoveryCodeValidation(ctx, userID, false, clientInfo.IP, clientInfo.UserAgent, "rate limit exceeded")
-		return ErrTOTPRateLimitExceeded
-	}
-
 	manager := NewRecoveryCodeManager(s.config, s.repository, s.cache)
-	err = manager.ValidateRecoveryCode(ctx, userID, code)
+	err := manager.ValidateRecoveryCode(ctx, userID, code)
 
-	if err == nil {
-		// 验证成功，重置尝试次数
-		s.cache.ResetAttempts(ctx, userID)
+	// 处理验证结果
+	success := err == nil
+	if success {
+		// 记录成功尝试
+		if secErr := s.security.RecordSuccessfulAttempt(ctx, userID); secErr != nil {
+			// 记录错误但不影响验证结果
+			s.audit.LogRecoveryCodeValidation(ctx, userID, true, clientInfo.IP, clientInfo.UserAgent,
+				fmt.Sprintf("failed to record successful attempt: %v", secErr))
+		}
 
 		// 更新恢复代码数量
 		userTOTP, getErr := s.repository.GetTOTPSecret(ctx, userID)
@@ -481,10 +530,19 @@ func (s *totpService) ValidateRecoveryCode(ctx context.Context, userID, code str
 			// 清除缓存
 			s.cache.DeleteTOTPStatus(ctx, userID)
 		}
+	} else {
+		// 记录失败尝试
+		if secErr := s.security.RecordFailedAttempt(ctx, userID, err.Error()); secErr != nil {
+			// 记录错误但不影响验证结果
+			s.audit.LogRecoveryCodeValidation(ctx, userID, false, clientInfo.IP, clientInfo.UserAgent,
+				fmt.Sprintf("failed to record failed attempt: %v", secErr))
+		}
 	}
 
+	// 记录监控数据
+	s.monitoring.RecordValidationAttempt(ctx, userID, success, string(ValidationTypeRecoveryCode))
+
 	// 记录验证日志
-	success := err == nil
 	errorReason := ""
 	if err != nil {
 		errorReason = err.Error()
@@ -492,4 +550,29 @@ func (s *totpService) ValidateRecoveryCode(ctx context.Context, userID, code str
 	s.audit.LogRecoveryCodeValidation(ctx, userID, success, clientInfo.IP, clientInfo.UserAgent, errorReason)
 
 	return err
+}
+
+// GetSecurityService 获取安全服务
+func (s *totpService) GetSecurityService() *SecurityService {
+	return s.security
+}
+
+// GetMonitoringService 获取监控服务
+func (s *totpService) GetMonitoringService() *MonitoringService {
+	return s.monitoring
+}
+
+// GetMonitoringIntegration 获取监控集成服务
+func (s *totpService) GetMonitoringIntegration() *MonitoringIntegration {
+	return s.monitoringIntegration
+}
+
+// StartMonitoring 启动监控服务
+func (s *totpService) StartMonitoring() error {
+	return s.monitoringIntegration.Start()
+}
+
+// StopMonitoring 停止监控服务
+func (s *totpService) StopMonitoring() error {
+	return s.monitoringIntegration.Stop()
 }

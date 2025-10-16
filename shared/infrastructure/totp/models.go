@@ -42,12 +42,12 @@ type ValidationResult struct {
 
 // TOTPStatus TOTP状态信息
 type TOTPStatus struct {
-	UserID              string    `json:"user_id"`
-	Enabled             bool      `json:"enabled"`
-	BackupCodesCount    int       `json:"backup_codes_count"`
-	LastUsedAt          *time.Time `json:"last_used_at"`
-	CreatedAt           time.Time `json:"created_at"`
-	UpdatedAt           time.Time `json:"updated_at"`
+	UserID           string     `json:"user_id"`
+	Enabled          bool       `json:"enabled"`
+	BackupCodesCount int        `json:"backup_codes_count"`
+	LastUsedAt       *time.Time `json:"last_used_at"`
+	CreatedAt        time.Time  `json:"created_at"`
+	UpdatedAt        time.Time  `json:"updated_at"`
 }
 
 // UserTOTP 用户TOTP配置
@@ -86,18 +86,18 @@ type TOTPValidationLog struct {
 
 // TOTPConfig TOTP配置
 type TOTPConfig struct {
-	Issuer                string        `yaml:"issuer" json:"issuer"`
-	Algorithm             string        `yaml:"algorithm" json:"algorithm"`
-	Digits                int           `yaml:"digits" json:"digits"`
-	Period                int           `yaml:"period" json:"period"`
-	Skew                  int           `yaml:"skew" json:"skew"`
-	MaxAttemptsPerMinute  int           `yaml:"max_attempts_per_minute" json:"max_attempts_per_minute"`
-	LockoutDuration       time.Duration `yaml:"lockout_duration" json:"lockout_duration"`
-	SecretEncryptionKey   string        `yaml:"secret_encryption_key" json:"-"`
-	RecoveryCodesCount    int           `yaml:"recovery_codes_count" json:"recovery_codes_count"`
-	RecoveryCodeLength    int           `yaml:"recovery_code_length" json:"recovery_code_length"`
-	CacheTTL              time.Duration `yaml:"cache_ttl" json:"cache_ttl"`
-	StatusCacheTTL        time.Duration `yaml:"status_cache_ttl" json:"status_cache_ttl"`
+	Issuer               string        `yaml:"issuer" json:"issuer"`
+	Algorithm            string        `yaml:"algorithm" json:"algorithm"`
+	Digits               int           `yaml:"digits" json:"digits"`
+	Period               int           `yaml:"period" json:"period"`
+	Skew                 int           `yaml:"skew" json:"skew"`
+	MaxAttemptsPerMinute int           `yaml:"max_attempts_per_minute" json:"max_attempts_per_minute"`
+	LockoutDuration      time.Duration `yaml:"lockout_duration" json:"lockout_duration"`
+	SecretEncryptionKey  string        `yaml:"secret_encryption_key" json:"-"`
+	RecoveryCodesCount   int           `yaml:"recovery_codes_count" json:"recovery_codes_count"`
+	RecoveryCodeLength   int           `yaml:"recovery_code_length" json:"recovery_code_length"`
+	CacheTTL             time.Duration `yaml:"cache_ttl" json:"cache_ttl"`
+	StatusCacheTTL       time.Duration `yaml:"status_cache_ttl" json:"status_cache_ttl"`
 }
 
 // ValidationType 验证类型枚举
@@ -123,3 +123,29 @@ const (
 	TOTPUsedCodeCachePrefix = "totp:used:"
 	TOTPAttemptCachePrefix  = "totp:attempt:"
 )
+
+// ValidationStats 验证统计信息
+type ValidationStats struct {
+	UserID               string  `json:"user_id"`
+	Period               int     `json:"period_days"`
+	TotalAttempts        int64   `json:"total_attempts"`
+	SuccessfulAttempts   int64   `json:"successful_attempts"`
+	FailedAttempts       int64   `json:"failed_attempts"`
+	TOTPAttempts         int64   `json:"totp_attempts"`
+	RecoveryCodeAttempts int64   `json:"recovery_code_attempts"`
+	SuccessRate          float64 `json:"success_rate"`
+}
+
+// IPFailureStats IP失败统计
+type IPFailureStats struct {
+	ClientIP      string `json:"client_ip"`
+	FailureCount  int64  `json:"failure_count"`
+	AffectedUsers int64  `json:"affected_users"`
+}
+
+// UserAgentStats User-Agent统计
+type UserAgentStats struct {
+	UserAgent    string `json:"user_agent"`
+	UsageCount   int64  `json:"usage_count"`
+	SuccessCount int64  `json:"success_count"`
+}

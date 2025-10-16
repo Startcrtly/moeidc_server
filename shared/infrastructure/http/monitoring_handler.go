@@ -1,6 +1,7 @@
 package http
 
 import (
+	"fmt"
 	"net/http"
 	"runtime"
 	"time"
@@ -157,4 +158,46 @@ func (r *MonitoringRoutes) RegisterRoutes(router *gin.RouterGroup) {
 		monitoring.GET("/info", r.handler.Info)         // 应用信息
 		monitoring.GET("/status", r.handler.Status)     // 应用状态
 	}
+}
+
+// RegisterSystemMetricsRoute 注册系统指标路由（用于Prometheus）
+func (r *MonitoringRoutes) RegisterSystemMetricsRoute(router *gin.Engine) {
+	// 系统级Prometheus指标端点
+	router.GET("/system/metrics", r.handler.SystemMetrics)
+}
+
+// SystemMetrics 系统级Prometheus指标
+func (h *MonitoringHandler) SystemMetrics(c *gin.Context) {
+	var memStats runtime.MemStats
+	runtime.ReadMemStats(&memStats)
+
+	uptime := time.Since(h.startTime).Seconds()
+
+	metrics := `# HELP system_uptime_seconds System uptime in seconds
+# TYPE system_uptime_seconds gauge
+system_uptime_seconds ` + fmt.Sprintf("%.0f", uptime) + `
+
+# HELP system_memory_alloc_bytes Currently allocated memory in bytes
+# TYPE system_memory_alloc_bytes gauge
+system_memory_alloc_bytes ` + fmt.Sprintf("%d", memStats.Alloc) + `
+
+# HELP system_memory_sys_bytes Total memory obtained from system in bytes
+# TYPE system_memory_sys_bytes gauge
+system_memory_sys_bytes ` + fmt.Sprintf("%d", memStats.Sys) + `
+
+# HELP system_goroutines_total Current number of goroutines
+# TYPE system_goroutines_total gauge
+system_goroutines_total ` + fmt.Sprintf("%d", runtime.NumGoroutine()) + `
+
+# HELP system_gc_runs_total Total number of GC runs
+# TYPE system_gc_runs_total counter
+system_gc_runs_total ` + fmt.Sprintf("%d", memStats.NumGC) + `
+
+# HELP system_gc_pause_seconds Last GC pause duration in seconds
+# TYPE system_gc_pause_seconds gauge
+system_gc_pause_seconds ` + fmt.Sprintf("%.6f", float64(memStats.PauseNs[(memStats.NumGC+255)%256])/1e9) + `
+`
+
+	c.Header("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
+	c.String(http.StatusOK, metrics)
 }

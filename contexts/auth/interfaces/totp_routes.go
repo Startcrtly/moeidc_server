@@ -8,18 +8,25 @@ import (
 
 // TOTPRoutes TOTP路由配置
 type TOTPRoutes struct {
-	handler        *TOTPHandler
-	authMiddleware *AuthMiddleware
+	handler           *TOTPHandler
+	securityHandler   *TOTPSecurityHandler
+	monitoringHandler *TOTPMonitoringHandler
+	authMiddleware    *AuthMiddleware
+	permissionHelper  *RBACPermissionHelper
 }
 
 // NewTOTPRoutes 创建TOTP路由
 func NewTOTPRoutes(
 	totpAuthService *application.TOTPAuthService,
 	authMiddleware *AuthMiddleware,
+	permissionHelper *RBACPermissionHelper,
 ) *TOTPRoutes {
 	return &TOTPRoutes{
-		handler:        NewTOTPHandler(totpAuthService),
-		authMiddleware: authMiddleware,
+		handler:           NewTOTPHandler(totpAuthService),
+		securityHandler:   NewTOTPSecurityHandler(totpAuthService, permissionHelper),
+		monitoringHandler: NewTOTPMonitoringHandler(totpAuthService, permissionHelper),
+		authMiddleware:    authMiddleware,
+		permissionHelper:  permissionHelper,
 	}
 }
 
@@ -110,10 +117,33 @@ func (r *TOTPRoutes) RegisterAdminRoutes(router *gin.RouterGroup) {
 	admin.Use(r.authMiddleware.RequireAuth())                   // 确保用户已登录
 	admin.Use(r.authMiddleware.RequireRoles("admin", "system")) // 确保用户有管理员权限
 	{
-		// 管理员可以查看其他用户的TOTP状态
+		// 基础管理功能
 		admin.GET("/users/:userID/status", r.handleGetUserTOTPStatusByAdmin)
-		// 管理员可以强制禁用其他用户的TOTP（紧急情况）
 		admin.POST("/users/:userID/force-disable", r.handleForceDisableUserTOTP)
+
+		// 安全管理功能
+		security := admin.Group("/security")
+		{
+			security.GET("/metrics", r.securityHandler.GetSecurityMetrics)
+			security.GET("/lockout/:user_id", r.securityHandler.GetUserLockoutInfo)
+			security.POST("/unlock/:user_id", r.securityHandler.UnlockUser)
+			security.GET("/analyze/:user_id", r.securityHandler.AnalyzeUserBehavior)
+			security.GET("/suspicious/:user_id", r.securityHandler.GetSuspiciousActivity)
+			security.GET("/ip-analysis", r.securityHandler.GetIPBehaviorAnalysis)
+		}
+
+		// 监控功能
+		monitoring := admin.Group("/monitoring")
+		{
+			monitoring.GET("/stats", r.monitoringHandler.GetRuntimeStats)
+			monitoring.GET("/usage", r.monitoringHandler.GetTOTPUsageStats)
+			monitoring.GET("/success-rate", r.monitoringHandler.GetSuccessRateMetrics)
+			monitoring.GET("/security-report", r.monitoringHandler.GenerateSecurityReport)
+			monitoring.GET("/metrics", r.monitoringHandler.GetPrometheusMetrics)
+			monitoring.POST("/reset-stats", r.monitoringHandler.ResetStats)
+			monitoring.GET("/user/:user_id", r.monitoringHandler.GetUserStats)
+			monitoring.GET("/health", r.monitoringHandler.GetSystemHealth)
+		}
 	}
 }
 

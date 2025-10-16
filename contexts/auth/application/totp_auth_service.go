@@ -532,3 +532,8 @@ func (s *TOTPAuthService) getTOTPPolicyDescription(policy rbacApp.TOTPPolicyType
 		return "双因子认证是可选的"
 	}
 }
+
+// GetTOTPService 获取TOTP服务（用于安全和监控功能）
+func (s *TOTPAuthService) GetTOTPService() totp.TOTPService {
+	return s.totpService
+}

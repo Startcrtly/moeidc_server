@@ -5,10 +5,10 @@ import (
 
 	"moeserver/contexts/auth/application"
 	"moeserver/contexts/auth/domain"
+	"moeserver/contexts/auth/interfaces"
 	rbacApp "moeserver/contexts/rbac/application"
 	userApp "moeserver/contexts/user/application"
 	userDomain "moeserver/contexts/user/domain"
-	internalPersistence "moeserver/internal/infrastructure/persistence"
 	"moeserver/shared/infrastructure"
 	aclInfra "moeserver/shared/infrastructure/acl"
 	"moeserver/shared/infrastructure/config"
@@ -88,16 +88,14 @@ func (provider *AuthServiceProvider) RegisterServices() error {
 
 	// 注册RBAC权限服务（防腐层）
 	err = provider.container.RegisterSingleton("auth.rbac_permission_service", func() interface{} {
-		// 获取RBAC服务依赖
-		rbacService := provider.container.Get("rbac.auth_service").(rbacApp.RBACAuthService)
+		// 尝试获取RBAC应用服务
+		var rbacAppService rbacApp.RBACApplicationService
+		if provider.container.IsRegistered("rbac.application_service") {
+			rbacAppService = provider.container.Get("rbac.application_service").(rbacApp.RBACApplicationService)
+		}
 
-		// 获取DragonflyDB缓存
-		cache := provider.container.Get("rbac.cache").(internalPersistence.RBACCache)
-
-		// 获取日志服务
-		logger := provider.container.Get("shared.logger").(aclInfra.Logger)
-
-		return NewRBACPermissionACL(rbacService, cache, logger)
+		// 使用新的适配器
+		return NewRBACPermissionAdapter(rbacAppService)
 	})
 	if err != nil {
 		return fmt.Errorf("failed to register RBAC permission service: %w", err)
@@ -166,6 +164,15 @@ func (provider *AuthServiceProvider) RegisterServices() error {
 	})
 	if err != nil {
 		return fmt.Errorf("failed to register auth service: %w", err)
+	}
+
+	// 注册RBAC权限检查器（用于接口层）
+	err = provider.container.RegisterSingleton("auth.rbac_permission_helper", func() interface{} {
+		rbacService := provider.container.Get("auth.rbac_permission_service").(application.RBACPermissionService)
+		return interfaces.NewRBACPermissionHelper(rbacService)
+	})
+	if err != nil {
+		return fmt.Errorf("failed to register RBAC permission helper: %w", err)
 	}
 
 	provider.logger.Info("Auth services registered successfully")

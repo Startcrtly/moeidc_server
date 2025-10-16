@@ -18,13 +18,29 @@ func NewAuthRoutes(
 	authService *application.AuthService,
 	sessionService *application.SessionService,
 	totpAuthService *application.TOTPAuthService,
+	permissionHelper *RBACPermissionHelper,
 ) *AuthRoutes {
 	authMiddleware := NewAuthMiddleware(authService)
+
+	// 如果权限检查器为nil，创建一个默认的（无权限检查）
+	if permissionHelper == nil {
+		permissionHelper = NewRBACPermissionHelper(nil)
+	}
+
 	return &AuthRoutes{
 		handler:        NewAuthHandler(authService, sessionService),
-		totpRoutes:     NewTOTPRoutes(totpAuthService, authMiddleware),
+		totpRoutes:     NewTOTPRoutes(totpAuthService, authMiddleware, permissionHelper),
 		authMiddleware: authMiddleware,
 	}
+}
+
+// NewAuthRoutesWithDefaults 创建带默认权限检查器的认证路由（向后兼容）
+func NewAuthRoutesWithDefaults(
+	authService *application.AuthService,
+	sessionService *application.SessionService,
+	totpAuthService *application.TOTPAuthService,
+) *AuthRoutes {
+	return NewAuthRoutes(authService, sessionService, totpAuthService, nil)
 }
 
 // RegisterRoutes 注册路由
