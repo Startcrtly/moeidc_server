@@ -35,16 +35,33 @@ type TOTPService interface {
 
 // TOTPRepository TOTP数据仓储接口
 type TOTPRepository interface {
+	// TOTP密钥管理
 	SaveTOTPSecret(ctx context.Context, userTOTP *UserTOTP) error
 	GetTOTPSecret(ctx context.Context, userID string) (*UserTOTP, error)
 	UpdateTOTPStatus(ctx context.Context, userID string, enabled bool) error
+	UpdateLastUsedAt(ctx context.Context, userID string) error
 	DeleteTOTPSecret(ctx context.Context, userID string) error
 
+	// 恢复代码管理
 	SaveRecoveryCodes(ctx context.Context, userID string, codes []RecoveryCode) error
 	GetRecoveryCodes(ctx context.Context, userID string) ([]RecoveryCode, error)
+	GetRecoveryCodeByHash(ctx context.Context, userID, codeHash string) (*RecoveryCode, error)
 	MarkRecoveryCodeUsed(ctx context.Context, userID, codeHash string) error
+	CountUnusedRecoveryCodes(ctx context.Context, userID string) (int, error)
+	DeleteRecoveryCodes(ctx context.Context, userID string) error
 
+	// 验证日志管理
 	LogValidation(ctx context.Context, log *TOTPValidationLog) error
+	GetValidationLogs(ctx context.Context, userID string, limit int) ([]TOTPValidationLog, error)
+	GetFailedValidationCount(ctx context.Context, userID string, since int64) (int, error)
+
+	// 状态查询
+	GetTOTPStatus(ctx context.Context, userID string) (*TOTPStatus, error)
+	IsTOTPEnabled(ctx context.Context, userID string) (bool, error)
+
+	// 批量操作
+	GetTOTPUsers(ctx context.Context, limit, offset int) ([]UserTOTP, error)
+	CountTOTPUsers(ctx context.Context) (int64, error)
 }
 
 // TOTPCache TOTP缓存接口
