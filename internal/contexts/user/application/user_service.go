@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"time"
 
 	"moeserver/internal/contexts/user/application/dto"
 	"moeserver/internal/contexts/user/domain"
@@ -16,6 +17,7 @@ type UserService struct {
 	userRepo     domain.UserRepository
 	eventBus     infrastructure.EventBus
 	passwordHash PasswordHasher
+	logger       infrastructure.Logger
 }
 
 // PasswordHasher 密码哈希接口
@@ -29,11 +31,13 @@ func NewUserService(
 	userRepo domain.UserRepository,
 	eventBus infrastructure.EventBus,
 	passwordHash PasswordHasher,
+	logger infrastructure.Logger,
 ) *UserService {
 	return &UserService{
 		userRepo:     userRepo,
 		eventBus:     eventBus,
 		passwordHash: passwordHash,
+		logger:       logger,
 	}
 }
 
@@ -92,7 +96,11 @@ func (s *UserService) CreateUser(ctx context.Context, req *dto.CreateUserRequest
 	// 发布领域事件
 	if err := s.publishDomainEvents(ctx, user); err != nil {
 		// 记录日志但不影响主流程
-		// TODO: 添加日志记录
+		s.logger.Error("Failed to publish domain events after user creation",
+			infrastructure.Field{Key: "user_id", Value: user.ID()},
+			infrastructure.Field{Key: "username", Value: user.Username().Value()},
+			infrastructure.Field{Key: "error", Value: err.Error()},
+		)
 	}
 
 	// 返回响应
@@ -179,7 +187,11 @@ func (s *UserService) UpdateUser(ctx context.Context, userID string, req *dto.Up
 	// 发布领域事件
 	if err := s.publishDomainEvents(ctx, user); err != nil {
 		// 记录日志但不影响主流程
-		// TODO: 添加日志记录
+		s.logger.Error("Failed to publish domain events after user update",
+			infrastructure.Field{Key: "user_id", Value: user.ID()},
+			infrastructure.Field{Key: "username", Value: user.Username().Value()},
+			infrastructure.Field{Key: "error", Value: err.Error()},
+		)
 	}
 
 	return s.mapUserToResponse(user), nil
@@ -231,7 +243,11 @@ func (s *UserService) ChangePassword(ctx context.Context, userID string, req *dt
 	// 发布领域事件
 	if err := s.publishDomainEvents(ctx, user); err != nil {
 		// 记录日志但不影响主流程
-		// TODO: 添加日志记录
+		s.logger.Error("Failed to publish domain events after password change",
+			infrastructure.Field{Key: "user_id", Value: user.ID()},
+			infrastructure.Field{Key: "username", Value: user.Username().Value()},
+			infrastructure.Field{Key: "error", Value: err.Error()},
+		)
 	}
 
 	return nil
@@ -259,7 +275,11 @@ func (s *UserService) ActivateUser(ctx context.Context, userID string) (*dto.Use
 	// 发布领域事件
 	if err := s.publishDomainEvents(ctx, user); err != nil {
 		// 记录日志但不影响主流程
-		// TODO: 添加日志记录
+		s.logger.Error("Failed to publish domain events after user activation",
+			infrastructure.Field{Key: "user_id", Value: user.ID()},
+			infrastructure.Field{Key: "username", Value: user.Username().Value()},
+			infrastructure.Field{Key: "error", Value: err.Error()},
+		)
 	}
 
 	return s.mapUserToResponse(user), nil
@@ -287,7 +307,11 @@ func (s *UserService) DeactivateUser(ctx context.Context, userID string) (*dto.U
 	// 发布领域事件
 	if err := s.publishDomainEvents(ctx, user); err != nil {
 		// 记录日志但不影响主流程
-		// TODO: 添加日志记录
+		s.logger.Error("Failed to publish domain events after user deactivation",
+			infrastructure.Field{Key: "user_id", Value: user.ID()},
+			infrastructure.Field{Key: "username", Value: user.Username().Value()},
+			infrastructure.Field{Key: "error", Value: err.Error()},
+		)
 	}
 
 	return s.mapUserToResponse(user), nil
@@ -309,7 +333,17 @@ func (s *UserService) DeleteUser(ctx context.Context, userID string) error {
 	}
 
 	// 发布用户删除事件
-	// TODO: 创建用户删除事件
+	deleteEvent := sharedDomain.NewEvent("user.deleted", map[string]interface{}{
+		"user_id": userID,
+		"deleted_at": time.Now().UTC(),
+	})
+	
+	if err := s.eventBus.Publish(ctx, deleteEvent); err != nil {
+		s.logger.Error("Failed to publish user deletion event",
+			infrastructure.Field{Key: "user_id", Value: userID},
+			infrastructure.Field{Key: "error", Value: err.Error()},
+		)
+	}
 
 	return nil
 }
@@ -378,7 +412,11 @@ func (s *UserService) RecordUserLogin(ctx context.Context, userID string) error 
 	// 发布领域事件
 	if err := s.publishDomainEvents(ctx, user); err != nil {
 		// 记录日志但不影响主流程
-		// TODO: 添加日志记录
+		s.logger.Error("Failed to publish domain events after user login record",
+			infrastructure.Field{Key: "user_id", Value: user.ID()},
+			infrastructure.Field{Key: "username", Value: user.Username().Value()},
+			infrastructure.Field{Key: "error", Value: err.Error()},
+		)
 	}
 
 	return nil

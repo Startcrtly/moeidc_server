@@ -263,10 +263,16 @@ func (s *UserAuthenticationServiceImpl) checkPasswordExpiration(user *userDomain
 		}
 	}
 
-	// TODO: 当用户聚合根添加密码修改时间字段后，实现真正的密码过期检查
+	// 检查密码是否过期（当用户聚合根支持密码修改时间字段时启用）
+	// 目前暂时跳过密码过期检查，等待用户聚合根添加相关字段
 	// if user.PasswordChangedAt() != nil {
+	//     const PasswordMaxAge = 90 * 24 * time.Hour // 90天
 	//     if time.Since(*user.PasswordChangedAt()) > PasswordMaxAge {
-	//         return sharedDomain.NewUnauthorizedError("Invalid credentials")
+	//         s.logger.Warn("User password has expired",
+	//             infrastructure.Field{Key: "user_id", Value: user.ID()},
+	//             infrastructure.Field{Key: "username", Value: user.Username().Value()},
+	//         )
+	//         return sharedDomain.NewUnauthorizedError("Password has expired")
 	//     }
 	// }
 

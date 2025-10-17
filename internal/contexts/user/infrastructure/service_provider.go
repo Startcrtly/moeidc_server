@@ -7,7 +7,6 @@ import (
 	"moeserver/internal/contexts/user/domain"
 	"moeserver/shared/infrastructure"
 	"moeserver/shared/infrastructure/container"
-	"moeserver/shared/infrastructure/events"
 
 	"gorm.io/gorm"
 )
@@ -47,9 +46,10 @@ func (p *UserServiceProvider) Register(c container.Container) error {
 	// 注册用户应用服务
 	err = c.RegisterSingleton("user.user_service", func() interface{} {
 		userRepo := c.Get("user.user_repository").(domain.UserRepository)
-		eventBus := c.Get("event_bus").(events.EventBus)
+		eventBus := c.Get("event_bus").(infrastructure.EventBus)
 		passwordHasher := c.Get("user.password_hasher").(application.PasswordHasher)
-		return application.NewUserService(userRepo, eventBus, passwordHasher)
+		logger := c.Get("logger").(infrastructure.Logger)
+		return application.NewUserService(userRepo, eventBus, passwordHasher, logger)
 	})
 	if err != nil {
 		return fmt.Errorf("failed to register user service: %w", err)

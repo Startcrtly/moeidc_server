@@ -16,6 +16,9 @@ type TokenBlacklistCacheManager interface {
 	// RemoveFromBlacklist 从缓存中移除令牌
 	RemoveFromBlacklist(ctx context.Context, tokenHash string) error
 
+	// BatchRemoveFromBlacklist 批量从缓存中移除令牌
+	BatchRemoveFromBlacklist(ctx context.Context, tokenHashes []string) error
+
 	// WarmupCache 预热缓存
 	WarmupCache(ctx context.Context) error
 

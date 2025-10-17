@@ -256,13 +256,50 @@ cleanup_done:
 // performBatchCleanup 执行批量清理操作
 func (s *TokenBlacklistCleanupService) performBatchCleanup(ctx context.Context) (int64, error) {
 	var totalRecordsCleaned int64
+	var cleanedTokenHashes []string
 
-	// 使用批量清理方法
-	if batchRepo, ok := s.repository.(interface {
-		CleanupExpiredEntriesBatch(ctx context.Context, batchSize int) error
+	// 使用增强的批量清理方法（支持返回清理的token hashes）
+	if enhancedRepo, ok := s.repository.(interface {
+		CleanupExpiredEntriesBatchWithHashes(ctx context.Context, batchSize int) (int64, []string, error)
 		GetExpiredEntriesCount(ctx context.Context) (int64, error)
 	}); ok {
 		// 先获取过期记录数量用于统计
+		expiredCount, err := enhancedRepo.GetExpiredEntriesCount(ctx)
+		if err != nil {
+			s.logger.Warn("Failed to get expired entries count",
+				sharedLogging.NewField("error", err.Error()),
+			)
+		} else {
+			s.logger.Info("Found expired entries to cleanup",
+				sharedLogging.NewField("expired_count", expiredCount),
+			)
+		}
+
+		// 执行增强的批量清理，获取清理的token hashes
+		recordsCleaned, hashes, err := enhancedRepo.CleanupExpiredEntriesBatchWithHashes(ctx, s.config.BatchSize)
+		if err != nil {
+			return 0, fmt.Errorf("enhanced batch cleanup failed: %w", err)
+		}
+
+		totalRecordsCleaned = recordsCleaned
+		cleanedTokenHashes = hashes
+
+		// 执行增量缓存同步
+		if len(cleanedTokenHashes) > 0 {
+			if syncErr := s.PerformIncrementalCacheSync(ctx, cleanedTokenHashes); syncErr != nil {
+				s.logger.Warn("Incremental cache sync failed after cleanup",
+					sharedLogging.NewField("cleaned_tokens_count", len(cleanedTokenHashes)),
+					sharedLogging.NewField("sync_error", syncErr.Error()),
+				)
+				// 缓存同步失败不影响清理操作的成功
+			}
+		}
+
+	} else if batchRepo, ok := s.repository.(interface {
+		CleanupExpiredEntriesBatch(ctx context.Context, batchSize int) error
+		GetExpiredEntriesCount(ctx context.Context) (int64, error)
+	}); ok {
+		// 回退到标准批量清理方法
 		expiredCount, err := batchRepo.GetExpiredEntriesCount(ctx)
 		if err != nil {
 			s.logger.Warn("Failed to get expired entries count",
@@ -281,6 +318,16 @@ func (s *TokenBlacklistCleanupService) performBatchCleanup(ctx context.Context) 
 		}
 
 		totalRecordsCleaned = expiredCount
+
+		// 由于无法获取具体的token hashes，执行全量缓存同步
+		if s.config.SyncCacheAfterCleanup && s.cacheManager != nil {
+			if syncErr := s.syncCacheAfterCleanup(ctx); syncErr != nil {
+				s.logger.Warn("Full cache sync failed after cleanup",
+					sharedLogging.NewField("sync_error", syncErr.Error()),
+				)
+			}
+		}
+
 	} else {
 		// 回退到基本清理方法
 		err := s.repository.CleanupExpiredEntries(ctx)
@@ -290,6 +337,15 @@ func (s *TokenBlacklistCleanupService) performBatchCleanup(ctx context.Context) 
 
 		// 无法准确统计清理的记录数，设为0
 		totalRecordsCleaned = 0
+
+		// 执行全量缓存同步
+		if s.config.SyncCacheAfterCleanup && s.cacheManager != nil {
+			if syncErr := s.syncCacheAfterCleanup(ctx); syncErr != nil {
+				s.logger.Warn("Full cache sync failed after basic cleanup",
+					sharedLogging.NewField("sync_error", syncErr.Error()),
+				)
+			}
+		}
 	}
 
 	return totalRecordsCleaned, nil

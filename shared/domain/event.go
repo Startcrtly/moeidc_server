@@ -141,3 +141,8 @@ type EventHandler interface {
 	Handle(event Event) error
 	CanHandle(eventType string) bool
 }
+
+// NewEvent 创建简单事件（用于快速创建事件）
+func NewEvent(eventType string, data map[string]interface{}) Event {
+	return NewBaseDomainEventWithData(eventType, "", "", 1, data)
+}

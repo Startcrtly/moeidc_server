@@ -13,6 +13,7 @@ import (
 	userInfra "moeserver/internal/contexts/user/infrastructure"
 	"moeserver/shared/domain"
 	sharedInfra "moeserver/shared/infrastructure"
+	"moeserver/shared/infrastructure/database"
 	"moeserver/shared/infrastructure/events"
 	httpInfra "moeserver/shared/infrastructure/http"
 	"moeserver/shared/infrastructure/logging"
@@ -470,7 +471,12 @@ func (c *SimpleMemoryCache) Keys(ctx context.Context, pattern string) ([]string,
 
 // createDatabaseConnection 创建数据库连接
 func createDatabaseConnection(cfg configs.DatabaseConfig) (*gorm.DB, error) {
-	// 这里简化数据库连接，实际项目中应该使用完整的配置
-	// 暂时返回nil，在后续任务中实现完整的数据库连接
-	return nil, fmt.Errorf("database connection not implemented yet")
+	// 如果配置了PostgreSQL 18特性，使用专门的连接管理器
+	if cfg.PostgreSQL18 != nil {
+		manager := database.NewPostgreSQL18ConnectionManager(cfg)
+		return manager.Connect()
+	}
+
+	// 使用标准连接管理器
+	return database.CreateDatabaseConnection(cfg)
 }
