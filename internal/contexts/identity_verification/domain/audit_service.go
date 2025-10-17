@@ -156,3 +156,33 @@ type ActorStatistic struct {
 	ActorType  string `json:"actor_type"`
 	EventCount int64  `json:"event_count"`
 }
+
+// AuditLog 审计日志
+type AuditLog struct {
+	ID        string                 `json:"id"`
+	EventType string                 `json:"event_type"`
+	ActorID   string                 `json:"actor_id"`
+	ActorType string                 `json:"actor_type"`
+	TargetID  string                 `json:"target_id"`
+	Action    string                 `json:"action"`
+	Details   map[string]interface{} `json:"details"`
+	IPAddress string                 `json:"ip_address"`
+	UserAgent string                 `json:"user_agent"`
+	Timestamp time.Time              `json:"timestamp"`
+	Success   bool                   `json:"success"`
+	Sensitive bool                   `json:"sensitive"`
+}
+
+// AuditEvent 审计事件（用于传递数据）
+type AuditEvent struct {
+	EventType   string                 `json:"event_type"`
+	ActorID     string                 `json:"actor_id"`
+	ActorType   string                 `json:"actor_type"`
+	TargetID    string                 `json:"target_id"`
+	Action      string                 `json:"action"`
+	AccessLevel string                 `json:"access_level,omitempty"`
+	Details     map[string]interface{} `json:"details"`
+	IPAddress   string                 `json:"ip_address"`
+	UserAgent   string                 `json:"user_agent"`
+	Timestamp   time.Time              `json:"timestamp"`
+}

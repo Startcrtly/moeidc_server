@@ -275,18 +275,18 @@ func (s *IdentityVerificationService) saveAuditLog(
 	ipAddress, userAgent string,
 ) error {
 	auditLog := &domain.AuditLog{
-		ID:             fmt.Sprintf("%d", time.Now().UnixNano()), // 简单的ID生成
-		EventType:      "identity_verification",
-		VerificationID: verificationID,
-		UserID:         userID,
-		ActorID:        actorID,
-		ActorType:      actorType,
-		Action:         action,
-		Details:        details,
-		IPAddress:      ipAddress,
-		UserAgent:      userAgent,
-		Timestamp:      time.Now().Unix(),
-		CreatedAt:      time.Now().Unix(),
+		ID:        fmt.Sprintf("%d", time.Now().UnixNano()), // 简单的ID生成
+		EventType: "identity_verification",
+		ActorID:   actorID,
+		ActorType: actorType,
+		TargetID:  verificationID,
+		Action:    action,
+		Details:   details,
+		IPAddress: ipAddress,
+		UserAgent: userAgent,
+		Timestamp: time.Now(),
+		Success:   true,
+		Sensitive: false,
 	}
 
 	return s.auditRepo.SaveAuditLog(ctx, *auditLog)

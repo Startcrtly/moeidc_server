@@ -69,19 +69,3 @@ type AuditLogRepository interface {
 	// DeleteOldAuditLogs 删除旧的审计日志（数据清理）
 	DeleteOldAuditLogs(ctx context.Context, olderThan int64) (int64, error)
 }
-
-// AuditLog 审计日志模型
-type AuditLog struct {
-	ID             string                 `json:"id"`
-	EventType      string                 `json:"event_type"`
-	VerificationID string                 `json:"verification_id"`
-	UserID         string                 `json:"user_id"`
-	ActorID        string                 `json:"actor_id"`
-	ActorType      string                 `json:"actor_type"` // user, admin, system
-	Action         string                 `json:"action"`
-	Details        map[string]interface{} `json:"details"`
-	IPAddress      string                 `json:"ip_address"`
-	UserAgent      string                 `json:"user_agent"`
-	Timestamp      int64                  `json:"timestamp"`
-	CreatedAt      int64                  `json:"created_at"`
-}
