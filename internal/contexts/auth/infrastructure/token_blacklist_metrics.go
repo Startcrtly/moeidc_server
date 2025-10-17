@@ -141,6 +141,13 @@ func (c *TokenBlacklistMetricsCollector) GetMetrics() *TokenBlacklistMetrics {
 	return metrics
 }
 
+// GetTotalRequests 获取总请求数
+func (c *TokenBlacklistMetricsCollector) GetTotalRequests() int64 {
+	c.mutex.RLock()
+	defer c.mutex.RUnlock()
+	return c.totalRequests
+}
+
 // Reset 重置指标
 func (c *TokenBlacklistMetricsCollector) Reset() {
 	c.mutex.Lock()

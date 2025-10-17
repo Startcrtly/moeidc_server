@@ -7,11 +7,12 @@ import (
 
 // Config 应用配置结构
 type Config struct {
-	Server      ServerConfig      `yaml:"server" env:"SERVER"`
-	Database    DatabaseConfig    `yaml:"database" env:"DATABASE"`
-	DragonflyDB DragonflyDBConfig `yaml:"dragonflydb" env:"DRAGONFLYDB"`
-	Logger      LoggerConfig      `yaml:"logger" env:"LOGGER"`
-	Auth        AuthConfig        `yaml:"auth" env:"AUTH"`
+	Server         ServerConfig         `yaml:"server" env:"SERVER"`
+	Database       DatabaseConfig       `yaml:"database" env:"DATABASE"`
+	DragonflyDB    DragonflyDBConfig    `yaml:"dragonflydb" env:"DRAGONFLYDB"`
+	Logger         LoggerConfig         `yaml:"logger" env:"LOGGER"`
+	Auth           AuthConfig           `yaml:"auth" env:"AUTH"`
+	TokenBlacklist TokenBlacklistConfig `yaml:"token_blacklist" env:"TOKEN_BLACKLIST"`
 }
 
 // ServerConfig HTTP服务器配置
@@ -117,4 +118,84 @@ type SecurityConfig struct {
 	RateLimitEnabled      bool          `yaml:"rate_limit_enabled" env:"RATE_LIMIT_ENABLED" default:"true"`
 	RateLimitRequests     int           `yaml:"rate_limit_requests" env:"RATE_LIMIT_REQUESTS" default:"100"`
 	RateLimitWindow       time.Duration `yaml:"rate_limit_window" env:"RATE_LIMIT_WINDOW" default:"1m"`
+}
+
+// TokenBlacklistConfig 令牌黑名单优化配置
+type TokenBlacklistConfig struct {
+	Cache      TokenBlacklistCacheConfig      `yaml:"cache" env:"CACHE"`
+	Cleanup    TokenBlacklistCleanupConfig    `yaml:"cleanup" env:"CLEANUP"`
+	Monitoring TokenBlacklistMonitoringConfig `yaml:"monitoring" env:"MONITORING"`
+	Database   TokenBlacklistDatabaseConfig   `yaml:"database" env:"DATABASE"`
+}
+
+// TokenBlacklistCacheConfig 缓存配置
+type TokenBlacklistCacheConfig struct {
+	L1     TokenBlacklistL1CacheConfig `yaml:"l1" env:"L1"`
+	L2     TokenBlacklistL2CacheConfig `yaml:"l2" env:"L2"`
+	Warmup TokenBlacklistWarmupConfig  `yaml:"warmup" env:"WARMUP"`
+}
+
+// TokenBlacklistL1CacheConfig L1缓存配置
+type TokenBlacklistL1CacheConfig struct {
+	Enabled bool          `yaml:"enabled" env:"ENABLED" default:"true"`
+	MaxSize int           `yaml:"max_size" env:"MAX_SIZE" default:"10000"`
+	TTL     time.Duration `yaml:"ttl" env:"TTL" default:"5m"`
+}
+
+// TokenBlacklistL2CacheConfig L2缓存配置
+type TokenBlacklistL2CacheConfig struct {
+	Enabled   bool          `yaml:"enabled" env:"ENABLED" default:"true"`
+	KeyPrefix string        `yaml:"key_prefix" env:"KEY_PREFIX" default:"blacklist:token:"`
+	TTL       time.Duration `yaml:"ttl" env:"TTL" default:"30m"`
+}
+
+// TokenBlacklistWarmupConfig 缓存预热配置
+type TokenBlacklistWarmupConfig struct {
+	Enabled   bool `yaml:"enabled" env:"ENABLED" default:"true"`
+	BatchSize int  `yaml:"batch_size" env:"BATCH_SIZE" default:"1000"`
+}
+
+// TokenBlacklistCleanupConfig 清理配置
+type TokenBlacklistCleanupConfig struct {
+	Enabled     bool          `yaml:"enabled" env:"ENABLED" default:"true"`
+	Interval    time.Duration `yaml:"interval" env:"INTERVAL" default:"1h"`
+	BatchSize   int           `yaml:"batch_size" env:"BATCH_SIZE" default:"1000"`
+	MaxDuration time.Duration `yaml:"max_duration" env:"MAX_DURATION" default:"10m"`
+}
+
+// TokenBlacklistMonitoringConfig 监控配置
+type TokenBlacklistMonitoringConfig struct {
+	Enabled         bool                          `yaml:"enabled" env:"ENABLED" default:"true"`
+	MetricsInterval time.Duration                 `yaml:"metrics_interval" env:"METRICS_INTERVAL" default:"1m"`
+	AlertThresholds TokenBlacklistAlertThresholds `yaml:"alert_thresholds" env:"ALERT_THRESHOLDS"`
+}
+
+// TokenBlacklistAlertThresholds 告警阈值配置
+type TokenBlacklistAlertThresholds struct {
+	CacheHitRate    float64       `yaml:"cache_hit_rate" env:"CACHE_HIT_RATE" default:"0.8"`
+	ResponseTimeP95 time.Duration `yaml:"response_time_p95" env:"RESPONSE_TIME_P95" default:"100ms"`
+}
+
+// TokenBlacklistDatabaseConfig 数据库优化配置
+type TokenBlacklistDatabaseConfig struct {
+	// 连接池配置
+	MaxOpenConns    int           `yaml:"max_open_conns" env:"MAX_OPEN_CONNS" default:"30"`
+	MaxIdleConns    int           `yaml:"max_idle_conns" env:"MAX_IDLE_CONNS" default:"15"`
+	ConnMaxLifetime time.Duration `yaml:"conn_max_lifetime" env:"CONN_MAX_LIFETIME" default:"10m"`
+	ConnMaxIdleTime time.Duration `yaml:"conn_max_idle_time" env:"CONN_MAX_IDLE_TIME" default:"2m"`
+
+	// 查询配置
+	QueryTimeout time.Duration `yaml:"query_timeout" env:"QUERY_TIMEOUT" default:"5s"`
+	MaxRetries   int           `yaml:"max_retries" env:"MAX_RETRIES" default:"3"`
+	RetryDelay   time.Duration `yaml:"retry_delay" env:"RETRY_DELAY" default:"50ms"`
+
+	// 断路器配置
+	CircuitBreakerEnabled bool          `yaml:"circuit_breaker_enabled" env:"CIRCUIT_BREAKER_ENABLED" default:"true"`
+	FailureThreshold      int           `yaml:"failure_threshold" env:"FAILURE_THRESHOLD" default:"5"`
+	RecoveryTimeout       time.Duration `yaml:"recovery_timeout" env:"RECOVERY_TIMEOUT" default:"30s"`
+	HalfOpenMaxCalls      int           `yaml:"half_open_max_calls" env:"HALF_OPEN_MAX_CALLS" default:"3"`
+
+	// 性能监控配置
+	MetricsEnabled     bool          `yaml:"metrics_enabled" env:"METRICS_ENABLED" default:"true"`
+	SlowQueryThreshold time.Duration `yaml:"slow_query_threshold" env:"SLOW_QUERY_THRESHOLD" default:"100ms"`
 }

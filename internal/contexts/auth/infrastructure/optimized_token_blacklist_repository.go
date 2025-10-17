@@ -51,6 +51,29 @@ func NewOptimizedTokenBlacklistRepository(
 	}, nil
 }
 
+// NewOptimizedTokenBlacklistRepositoryWithConfig 使用配置创建优化的令牌黑名单仓储
+func NewOptimizedTokenBlacklistRepositoryWithConfig(
+	db *gorm.DB,
+	logger sharedLogging.Logger,
+	cacheManager sharedCache.TokenBlacklistCacheManager,
+	dbConfig *QueryOptimizerConfig,
+) (*OptimizedTokenBlacklistRepository, error) {
+	baseRepo := NewTokenBlacklistRepository(db, logger)
+
+	// 使用配置创建数据库查询优化器
+	queryOptimizer, err := NewDatabaseQueryOptimizerWithConfig(db, logger, dbConfig)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create query optimizer with config: %w", err)
+	}
+
+	return &OptimizedTokenBlacklistRepository{
+		TokenBlacklistRepository: baseRepo,
+		cacheManager:             cacheManager,
+		metricsCollector:         NewTokenBlacklistMetricsCollector(),
+		queryOptimizer:           queryOptimizer,
+	}, nil
+}
+
 // IsBlacklisted 检查令牌是否在黑名单中（缓存优先）
 // 实现缓存优先的查询路径：L1 -> L2 -> DB
 func (r *OptimizedTokenBlacklistRepository) IsBlacklisted(ctx context.Context, tokenHash string) (bool, error) {
@@ -137,7 +160,7 @@ func (r *OptimizedTokenBlacklistRepository) IsBlacklisted(ctx context.Context, t
 	return isBlacklisted, nil
 }
 
-// AddToBlacklist 添加令牌到黑名单（同步缓存）
+// AddToBlacklist 添加令牌到黑名单（增强缓存同步机制）
 func (r *OptimizedTokenBlacklistRepository) AddToBlacklist(ctx context.Context, tokenHash string, expiresAt time.Time, reason string) error {
 	startTime := time.Now()
 
@@ -148,15 +171,37 @@ func (r *OptimizedTokenBlacklistRepository) AddToBlacklist(ctx context.Context, 
 		return err
 	}
 
-	// 2. 同步更新缓存
+	// 2. 增强的缓存同步逻辑
 	if r.cacheManager != nil {
+		// 2.1 立即更新缓存
 		if cacheErr := r.cacheManager.AddToBlacklist(ctx, tokenHash, expiresAt); cacheErr != nil {
-			// 缓存更新失败不影响主流程，但需要记录日志
-			r.logger.Warn("Failed to update cache after adding to blacklist",
+			// 缓存更新失败，记录错误并尝试缓存失效
+			r.logger.Warn("Failed to update cache after adding to blacklist, attempting cache invalidation",
 				sharedLogging.NewField("token_hash", tokenHash),
 				sharedLogging.NewField("expires_at", expiresAt),
 				sharedLogging.NewField("reason", reason),
 				sharedLogging.NewField("cache_error", cacheErr.Error()),
+			)
+
+			// 2.2 如果更新失败，尝试使该令牌的缓存失效，确保下次查询时从数据库获取最新状态
+			if invalidateErr := r.InvalidateCache(ctx, []string{tokenHash}); invalidateErr != nil {
+				r.logger.Error("Failed to invalidate cache after cache update failure",
+					sharedLogging.NewField("token_hash", tokenHash),
+					sharedLogging.NewField("invalidate_error", invalidateErr.Error()),
+				)
+			}
+		} else {
+			// 2.3 缓存更新成功，验证缓存一致性
+			if r.shouldValidateConsistency() {
+				go r.validateSingleTokenConsistency(context.Background(), tokenHash, true, expiresAt)
+			}
+		}
+
+		// 2.4 同步缓存层以确保L1和L2缓存的一致性
+		if syncErr := r.cacheManager.SyncCacheLayers(ctx); syncErr != nil {
+			r.logger.Warn("Failed to sync cache layers after adding to blacklist",
+				sharedLogging.NewField("token_hash", tokenHash),
+				sharedLogging.NewField("sync_error", syncErr.Error()),
 			)
 		}
 	}
@@ -164,7 +209,7 @@ func (r *OptimizedTokenBlacklistRepository) AddToBlacklist(ctx context.Context, 
 	r.metricsCollector.RecordDatabaseQuery()
 	r.metricsCollector.RecordResponseTime(time.Since(startTime))
 
-	r.logger.Info("Token added to blacklist",
+	r.logger.Info("Token added to blacklist with enhanced cache synchronization",
 		sharedLogging.NewField("token_hash", tokenHash),
 		sharedLogging.NewField("expires_at", expiresAt),
 		sharedLogging.NewField("reason", reason),
@@ -174,7 +219,7 @@ func (r *OptimizedTokenBlacklistRepository) AddToBlacklist(ctx context.Context, 
 	return nil
 }
 
-// RemoveFromBlacklist 从黑名单中移除令牌（同步缓存）
+// RemoveFromBlacklist 从黑名单中移除令牌（增强缓存同步机制）
 func (r *OptimizedTokenBlacklistRepository) RemoveFromBlacklist(ctx context.Context, tokenHash string) error {
 	startTime := time.Now()
 
@@ -188,12 +233,34 @@ func (r *OptimizedTokenBlacklistRepository) RemoveFromBlacklist(ctx context.Cont
 		return shareddomain.NewInfrastructureError(fmt.Sprintf("failed to remove token from blacklist: %v", result.Error))
 	}
 
-	// 2. 从缓存中移除
+	// 2. 增强的缓存同步逻辑
 	if r.cacheManager != nil {
+		// 2.1 立即从缓存中移除
 		if cacheErr := r.cacheManager.RemoveFromBlacklist(ctx, tokenHash); cacheErr != nil {
-			r.logger.Warn("Failed to remove token from cache",
+			r.logger.Warn("Failed to remove token from cache, attempting cache invalidation",
 				sharedLogging.NewField("token_hash", tokenHash),
 				sharedLogging.NewField("cache_error", cacheErr.Error()),
+			)
+
+			// 2.2 如果移除失败，尝试使该令牌的缓存失效
+			if invalidateErr := r.InvalidateCache(ctx, []string{tokenHash}); invalidateErr != nil {
+				r.logger.Error("Failed to invalidate cache after cache removal failure",
+					sharedLogging.NewField("token_hash", tokenHash),
+					sharedLogging.NewField("invalidate_error", invalidateErr.Error()),
+				)
+			}
+		} else {
+			// 2.3 缓存移除成功，验证缓存一致性
+			if r.shouldValidateConsistency() {
+				go r.validateSingleTokenConsistency(context.Background(), tokenHash, false, time.Time{})
+			}
+		}
+
+		// 2.4 同步缓存层以确保L1和L2缓存的一致性
+		if syncErr := r.cacheManager.SyncCacheLayers(ctx); syncErr != nil {
+			r.logger.Warn("Failed to sync cache layers after removing from blacklist",
+				sharedLogging.NewField("token_hash", tokenHash),
+				sharedLogging.NewField("sync_error", syncErr.Error()),
 			)
 		}
 	}
@@ -202,9 +269,14 @@ func (r *OptimizedTokenBlacklistRepository) RemoveFromBlacklist(ctx context.Cont
 	r.metricsCollector.RecordResponseTime(time.Since(startTime))
 
 	if result.RowsAffected > 0 {
-		r.logger.Info("Token removed from blacklist",
+		r.logger.Info("Token removed from blacklist with enhanced cache synchronization",
 			sharedLogging.NewField("token_hash", tokenHash),
+			sharedLogging.NewField("rows_affected", result.RowsAffected),
 			sharedLogging.NewField("response_time_ms", time.Since(startTime).Milliseconds()),
+		)
+	} else {
+		r.logger.Debug("No token found to remove from blacklist",
+			sharedLogging.NewField("token_hash", tokenHash),
 		)
 	}
 
@@ -564,27 +636,24 @@ type CacheConsistencyReport struct {
 func (r *OptimizedTokenBlacklistRepository) GetBlacklistEntry(ctx context.Context, tokenHash string) (*domain.TokenBlacklist, error) {
 	startTime := time.Now()
 
-	var model *TokenBlacklistModel
-	var err error
-
 	if r.queryOptimizer != nil {
 		// 使用优化的预编译语句查询
-		model, err = r.queryOptimizer.GetBlacklistEntryOptimized(ctx, tokenHash)
+		model, err := r.queryOptimizer.GetBlacklistEntryOptimized(ctx, tokenHash)
+
+		r.metricsCollector.RecordDatabaseQuery()
+		r.metricsCollector.RecordResponseTime(time.Since(startTime))
+
+		if err != nil {
+			r.metricsCollector.RecordDatabaseError()
+			return nil, err
+		}
+
+		// 将数据模型转换为领域对象
+		return r.modelToDomain(model)
 	} else {
 		// 回退到原始查询方法
 		return r.TokenBlacklistRepository.GetBlacklistEntry(ctx, tokenHash)
 	}
-
-	r.metricsCollector.RecordDatabaseQuery()
-	r.metricsCollector.RecordResponseTime(time.Since(startTime))
-
-	if err != nil {
-		r.metricsCollector.RecordDatabaseError()
-		return nil, err
-	}
-
-	// 转换为领域对象
-	return r.modelToDomain(model)
 }
 
 // CountBlacklistEntries 统计黑名单条目数量（优化版）
@@ -640,6 +709,253 @@ func (r *OptimizedTokenBlacklistRepository) GetExpiredEntriesCount(ctx context.C
 	}
 
 	return count, nil
+}
+
+// shouldValidateConsistency 判断是否应该进行一致性验证
+// 基于配置和当前系统负载决定是否执行一致性检查
+func (r *OptimizedTokenBlacklistRepository) shouldValidateConsistency() bool {
+	// 简单的策略：每10次操作验证一次，避免过度验证影响性能
+	// 在实际生产环境中，这可以基于配置或系统负载动态调整
+	return r.metricsCollector.GetTotalRequests()%10 == 0
+}
+
+// validateSingleTokenConsistency 验证单个令牌的缓存一致性
+// 异步执行，不影响主流程性能
+func (r *OptimizedTokenBlacklistRepository) validateSingleTokenConsistency(ctx context.Context, tokenHash string, expectedBlacklisted bool, expectedExpiresAt time.Time) {
+	if r.cacheManager == nil {
+		return
+	}
+
+	// 检查缓存中的状态
+	cached, err := r.cacheManager.IsBlacklisted(ctx, tokenHash)
+	if err != nil {
+		r.logger.Warn("Failed to validate cache consistency for single token",
+			sharedLogging.NewField("token_hash", tokenHash),
+			sharedLogging.NewField("error", err.Error()),
+		)
+		return
+	}
+
+	// 检查一致性
+	if cached != expectedBlacklisted {
+		r.logger.Error("Cache inconsistency detected for single token",
+			sharedLogging.NewField("token_hash", tokenHash),
+			sharedLogging.NewField("expected_blacklisted", expectedBlacklisted),
+			sharedLogging.NewField("cached_blacklisted", cached),
+			sharedLogging.NewField("expires_at", expectedExpiresAt),
+		)
+
+		// 尝试修复不一致性
+		if expectedBlacklisted {
+			// 应该在黑名单中但缓存中没有，重新添加到缓存
+			if fixErr := r.cacheManager.AddToBlacklist(ctx, tokenHash, expectedExpiresAt); fixErr != nil {
+				r.logger.Error("Failed to fix cache inconsistency by adding token",
+					sharedLogging.NewField("token_hash", tokenHash),
+					sharedLogging.NewField("fix_error", fixErr.Error()),
+				)
+			}
+		} else {
+			// 不应该在黑名单中但缓存中有，从缓存中移除
+			if fixErr := r.cacheManager.RemoveFromBlacklist(ctx, tokenHash); fixErr != nil {
+				r.logger.Error("Failed to fix cache inconsistency by removing token",
+					sharedLogging.NewField("token_hash", tokenHash),
+					sharedLogging.NewField("fix_error", fixErr.Error()),
+				)
+			}
+		}
+	}
+}
+
+// InvalidateCacheByPattern 根据模式使缓存失效
+// 实现更灵活的缓存失效策略
+func (r *OptimizedTokenBlacklistRepository) InvalidateCacheByPattern(ctx context.Context, pattern string) error {
+	if r.cacheManager == nil {
+		return nil
+	}
+
+	startTime := time.Now()
+
+	// 使整个缓存失效（简单策略）
+	// 在实际实现中，可以根据pattern实现更精确的失效逻辑
+	err := r.cacheManager.InvalidateCache(ctx)
+	if err != nil {
+		r.logger.Error("Failed to invalidate cache by pattern",
+			sharedLogging.NewField("pattern", pattern),
+			sharedLogging.NewField("error", err.Error()),
+		)
+		return err
+	}
+
+	r.logger.Info("Cache invalidated by pattern",
+		sharedLogging.NewField("pattern", pattern),
+		sharedLogging.NewField("duration_ms", time.Since(startTime).Milliseconds()),
+	)
+
+	return nil
+}
+
+// InvalidateCacheWithRetry 带重试机制的缓存失效
+// 实现更可靠的缓存失效策略
+func (r *OptimizedTokenBlacklistRepository) InvalidateCacheWithRetry(ctx context.Context, tokenHashes []string, maxRetries int) error {
+	if r.cacheManager == nil {
+		return nil
+	}
+
+	if maxRetries <= 0 {
+		maxRetries = 3 // 默认重试3次
+	}
+
+	var lastErr error
+	for attempt := 1; attempt <= maxRetries; attempt++ {
+		err := r.InvalidateCache(ctx, tokenHashes)
+		if err == nil {
+			if attempt > 1 {
+				r.logger.Info("Cache invalidation succeeded after retry",
+					sharedLogging.NewField("attempt", attempt),
+					sharedLogging.NewField("token_count", len(tokenHashes)),
+				)
+			}
+			return nil
+		}
+
+		lastErr = err
+		r.logger.Warn("Cache invalidation attempt failed",
+			sharedLogging.NewField("attempt", attempt),
+			sharedLogging.NewField("max_retries", maxRetries),
+			sharedLogging.NewField("token_count", len(tokenHashes)),
+			sharedLogging.NewField("error", err.Error()),
+		)
+
+		// 在重试之间添加延迟
+		if attempt < maxRetries {
+			time.Sleep(time.Duration(attempt) * 100 * time.Millisecond)
+		}
+	}
+
+	return fmt.Errorf("cache invalidation failed after %d attempts: %w", maxRetries, lastErr)
+}
+
+// PerformConsistencyCheck 执行全面的缓存一致性检查
+// 增强版的一致性检查，支持自动修复
+func (r *OptimizedTokenBlacklistRepository) PerformConsistencyCheck(ctx context.Context, options ConsistencyCheckOptions) (*EnhancedConsistencyReport, error) {
+	if r.cacheManager == nil {
+		return &EnhancedConsistencyReport{
+			Consistent: true,
+			Message:    "Cache manager not available",
+		}, nil
+	}
+
+	startTime := time.Now()
+	report := &EnhancedConsistencyReport{
+		Consistent:      true,
+		SampleSize:      options.SampleSize,
+		CheckedEntries:  0,
+		Inconsistencies: make([]ConsistencyIssue, 0),
+		FixedIssues:     0,
+		Options:         options,
+	}
+
+	if options.SampleSize <= 0 {
+		options.SampleSize = 100
+	}
+
+	// 1. 检查数据库中的条目在缓存中的状态
+	var models []TokenBlacklistModel
+	err := r.db.WithContext(ctx).
+		Where("expires_at > ?", time.Now()).
+		Limit(options.SampleSize).
+		Find(&models).Error
+
+	if err != nil {
+		return nil, fmt.Errorf("failed to fetch sample entries: %w", err)
+	}
+
+	// 2. 检查每个条目的一致性
+	for _, model := range models {
+		report.CheckedEntries++
+
+		cached, err := r.cacheManager.IsBlacklisted(ctx, model.TokenHash)
+		if err != nil {
+			issue := ConsistencyIssue{
+				TokenHash:   model.TokenHash,
+				IssueType:   "cache_error",
+				Description: fmt.Sprintf("Cache error: %v", err),
+				Severity:    "high",
+			}
+			report.Inconsistencies = append(report.Inconsistencies, issue)
+			report.Consistent = false
+			continue
+		}
+
+		// 数据库中存在且未过期的条目，缓存中应该也存在
+		if !cached {
+			issue := ConsistencyIssue{
+				TokenHash:   model.TokenHash,
+				IssueType:   "missing_in_cache",
+				Description: "Token exists in DB but not in cache",
+				Severity:    "medium",
+				ExpiresAt:   &model.ExpiresAt,
+			}
+			report.Inconsistencies = append(report.Inconsistencies, issue)
+			report.Consistent = false
+
+			// 如果启用自动修复，尝试修复这个问题
+			if options.AutoFix {
+				if fixErr := r.cacheManager.AddToBlacklist(ctx, model.TokenHash, model.ExpiresAt); fixErr != nil {
+					issue.FixAttempted = true
+					issue.FixError = fixErr.Error()
+				} else {
+					issue.FixAttempted = true
+					issue.Fixed = true
+					report.FixedIssues++
+				}
+			}
+		}
+	}
+
+	report.Duration = time.Since(startTime)
+
+	r.logger.Info("Enhanced consistency check completed",
+		sharedLogging.NewField("sample_size", options.SampleSize),
+		sharedLogging.NewField("checked_entries", report.CheckedEntries),
+		sharedLogging.NewField("inconsistencies", len(report.Inconsistencies)),
+		sharedLogging.NewField("fixed_issues", report.FixedIssues),
+		sharedLogging.NewField("consistent", report.Consistent),
+		sharedLogging.NewField("auto_fix", options.AutoFix),
+		sharedLogging.NewField("duration_ms", report.Duration.Milliseconds()),
+	)
+
+	return report, nil
+}
+
+// ConsistencyCheckOptions 一致性检查选项
+type ConsistencyCheckOptions struct {
+	SampleSize int  `json:"sample_size"`
+	AutoFix    bool `json:"auto_fix"`
+}
+
+// EnhancedConsistencyReport 增强的一致性检查报告
+type EnhancedConsistencyReport struct {
+	Consistent      bool                    `json:"consistent"`
+	SampleSize      int                     `json:"sample_size"`
+	CheckedEntries  int                     `json:"checked_entries"`
+	Inconsistencies []ConsistencyIssue      `json:"inconsistencies"`
+	FixedIssues     int                     `json:"fixed_issues"`
+	Duration        time.Duration           `json:"duration"`
+	Message         string                  `json:"message,omitempty"`
+	Options         ConsistencyCheckOptions `json:"options"`
+}
+
+// ConsistencyIssue 一致性问题详情
+type ConsistencyIssue struct {
+	TokenHash    string     `json:"token_hash"`
+	IssueType    string     `json:"issue_type"`
+	Description  string     `json:"description"`
+	Severity     string     `json:"severity"`
+	ExpiresAt    *time.Time `json:"expires_at,omitempty"`
+	FixAttempted bool       `json:"fix_attempted"`
+	Fixed        bool       `json:"fixed"`
+	FixError     string     `json:"fix_error,omitempty"`
 }
 
 // GetDatabaseStats 获取数据库统计信息

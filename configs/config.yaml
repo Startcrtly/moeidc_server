@@ -85,3 +85,53 @@ auth:
     rate_limit_enabled: true
     rate_limit_requests: 100
     rate_limit_window: "1m"
+
+# 令牌黑名单性能优化配置
+token_blacklist:
+  cache:
+    l1:
+      enabled: true
+      max_size: 10000
+      ttl: "5m"
+    l2:
+      enabled: true
+      key_prefix: "blacklist:token:"
+      ttl: "30m"
+    warmup:
+      enabled: true
+      batch_size: 1000
+  
+  cleanup:
+    enabled: true
+    interval: "1h"
+    batch_size: 1000
+    max_duration: "10m"
+  
+  monitoring:
+    enabled: true
+    metrics_interval: "1m"
+    alert_thresholds:
+      cache_hit_rate: 0.8
+      response_time_p95: "100ms"
+  
+  database:
+    # 连接池配置 - 根据需求4.5优化
+    max_open_conns: 30
+    max_idle_conns: 15
+    conn_max_lifetime: "10m"
+    conn_max_idle_time: "2m"
+    
+    # 查询配置 - 根据需求4.1和4.4优化
+    query_timeout: "5s"
+    max_retries: 3
+    retry_delay: "50ms"
+    
+    # 断路器配置
+    circuit_breaker_enabled: true
+    failure_threshold: 5
+    recovery_timeout: "30s"
+    half_open_max_calls: 3
+    
+    # 性能监控配置
+    metrics_enabled: true
+    slow_query_threshold: "100ms"
