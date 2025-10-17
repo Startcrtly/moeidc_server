@@ -15,12 +15,13 @@ CREATE TABLE IF NOT EXISTS rbac_user_roles (
     UNIQUE(user_id, role_id)
 );
 
--- Create indexes for rbac_user_roles
+-- Create indexes for rbac_user_roles (优化为支持PostgreSQL 18跳跃扫描)
 CREATE INDEX IF NOT EXISTS idx_rbac_user_roles_user_id ON rbac_user_roles(user_id);
 CREATE INDEX IF NOT EXISTS idx_rbac_user_roles_role_id ON rbac_user_roles(role_id);
 CREATE INDEX IF NOT EXISTS idx_rbac_user_roles_assigned_by ON rbac_user_roles(assigned_by);
-CREATE INDEX IF NOT EXISTS idx_rbac_user_roles_user_active ON rbac_user_roles(user_id, is_active, expires_at);
-CREATE INDEX IF NOT EXISTS idx_rbac_user_roles_role_active ON rbac_user_roles(role_id, is_active, expires_at);
+-- 优化多列索引顺序以支持跳跃扫描: user_id, expires_at, role_id (允许跳过role_id)
+CREATE INDEX IF NOT EXISTS idx_rbac_user_roles_user_active ON rbac_user_roles(user_id, expires_at, is_active);
+CREATE INDEX IF NOT EXISTS idx_rbac_user_roles_role_active ON rbac_user_roles(role_id, expires_at, is_active);
 CREATE INDEX IF NOT EXISTS idx_rbac_user_roles_expires_at ON rbac_user_roles(expires_at);
 CREATE INDEX IF NOT EXISTS idx_rbac_user_roles_assigned_at ON rbac_user_roles(assigned_at);
 

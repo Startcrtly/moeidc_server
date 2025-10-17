@@ -79,6 +79,12 @@ type Monitor interface {
 	GetPostgreSQL18Metrics(ctx context.Context) (*PostgreSQL18Metrics, error)
 	CollectPostgreSQL18Metrics(ctx context.Context) error
 
+	// PostgreSQL 18 增强监控数据收集 (Task 2.2)
+	GetVacuumTimingStats(ctx context.Context, tableName string) (*VacuumTimingStats, error)
+	GetAnalyzeTimingStats(ctx context.Context, tableName string) (*AnalyzeTimingStats, error)
+	GetEnhancedMemoryContextInfo(ctx context.Context) ([]MemoryContextInfo, error)
+	GetEnhancedExplainOutput(ctx context.Context, query string) (*EnhancedExplainOutput, error)
+
 	// Start 启动和停止
 	Start() error
 	Stop() error

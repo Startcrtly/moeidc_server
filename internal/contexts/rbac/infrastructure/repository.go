@@ -9,13 +9,18 @@ import (
 
 	"moeserver/internal/contexts/rbac/domain"
 	sharedDomain "moeserver/shared/domain"
+	"moeserver/shared/infrastructure/persistence"
 
 	"gorm.io/gorm"
 )
 
 // RBACRepository RBAC仓储实现
 type RBACRepository struct {
-	db *gorm.DB
+	db                *gorm.DB
+	queryOptimizer    *persistence.PostgreSQL18QueryOptimizer
+	returningExecutor *persistence.PostgreSQL18ReturningExecutor
+	auditLogger       *persistence.AuditLogger
+	tracker           *persistence.DataModificationTracker
 }
 
 // 确保RBACRepository实现了domain.RBACRepository接口
@@ -23,8 +28,38 @@ var _ domain.RBACRepository = (*RBACRepository)(nil)
 
 // NewRBACRepository 创建RBAC仓储
 func NewRBACRepository(db *gorm.DB) *RBACRepository {
+	return NewRBACRepositoryWithConfig(db, persistence.GetDefaultPostgreSQL18Config())
+}
+
+// NewRBACRepositoryWithConfig 创建带配置的RBAC仓储
+func NewRBACRepositoryWithConfig(db *gorm.DB, config *persistence.PostgreSQL18Config) *RBACRepository {
+	// Create PostgreSQL 18 components
+	queryOptimizer, err := persistence.NewPostgreSQL18QueryOptimizer(db, config)
+	if err != nil {
+		// Log error but continue with basic functionality
+		fmt.Printf("Warning: failed to create query optimizer: %v\n", err)
+	}
+
+	returningExecutor, err := persistence.NewPostgreSQL18ReturningExecutor(db, config)
+	if err != nil {
+		// Log error but continue with basic functionality
+		fmt.Printf("Warning: failed to create returning executor: %v\n", err)
+	}
+
+	var auditLogger *persistence.AuditLogger
+	var tracker *persistence.DataModificationTracker
+
+	if returningExecutor != nil {
+		auditLogger = persistence.NewAuditLogger(returningExecutor, db)
+		tracker = persistence.NewDataModificationTracker(returningExecutor, auditLogger)
+	}
+
 	return &RBACRepository{
-		db: db,
+		db:                db,
+		queryOptimizer:    queryOptimizer,
+		returningExecutor: returningExecutor,
+		auditLogger:       auditLogger,
+		tracker:           tracker,
 	}
 }
 
@@ -601,8 +636,9 @@ func (r *RBACRepository) CountRolesWithPermission(ctx context.Context, permissio
 // 权限查询仓储实现
 // ============================================================================
 
-// FindUserPermissions 查找用户权限
+// FindUserPermissions 查找用户权限 (使用 PostgreSQL 18 跳跃扫描优化)
 func (r *RBACRepository) FindUserPermissions(ctx context.Context, userID *domain.UserID) ([]*domain.Permission, error) {
+	// 使用优化后的索引结构，PostgreSQL 18跳跃扫描会自动优化这些JOIN查询
 	var permissions []PermissionModel
 	err := r.db.WithContext(ctx).
 		Joins("JOIN role_permissions ON permissions.id = role_permissions.permission_id").
@@ -638,8 +674,9 @@ func (r *RBACRepository) FindUserPermissionCodes(ctx context.Context, userID *do
 	return codes, nil
 }
 
-// HasPermission 检查用户是否拥有指定权限
+// HasPermission 检查用户是否拥有指定权限 (使用 PostgreSQL 18 跳跃扫描优化)
 func (r *RBACRepository) HasPermission(ctx context.Context, userID *domain.UserID, permissionCode string) (bool, error) {
+	// 使用优化后的索引结构，PostgreSQL 18跳跃扫描会自动优化权限检查查询
 	var count int64
 	err := r.db.WithContext(ctx).
 		Model(&PermissionModel{}).

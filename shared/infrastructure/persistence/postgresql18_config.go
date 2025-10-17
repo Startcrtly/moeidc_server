@@ -101,6 +101,16 @@ func (c *PostgreSQL18Config) IsAsyncIOEnabled() bool {
 	return c.AsyncIO.Enabled && c.FeatureFlags.EnableAsyncIO
 }
 
+// IsSkipScanEnabled 检查跳跃扫描是否启用
+func (c *PostgreSQL18Config) IsSkipScanEnabled() bool {
+	return c.FeatureFlags.EnableSkipScan
+}
+
+// IsReturningOldNewEnabled 检查RETURNING OLD/NEW是否启用
+func (c *PostgreSQL18Config) IsReturningOldNewEnabled() bool {
+	return c.FeatureFlags.EnableReturningOldNew
+}
+
 // GetIOMethodConfig 获取I/O方法配置
 func (c *PostgreSQL18Config) GetIOMethodConfig() map[string]interface{} {
 	return map[string]interface{}{

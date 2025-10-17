@@ -10,6 +10,7 @@ import (
 	"moeserver/internal/contexts/auth/domain"
 	shareddomain "moeserver/shared/domain"
 	sharedLogging "moeserver/shared/infrastructure/logging"
+	"moeserver/shared/infrastructure/persistence"
 
 	"gorm.io/gorm"
 )
@@ -30,15 +31,49 @@ func (TokenBlacklistModel) TableName() string {
 
 // TokenBlacklistRepository 令牌黑名单仓储实现
 type TokenBlacklistRepository struct {
-	db     *gorm.DB
-	logger sharedLogging.Logger
+	db                *gorm.DB
+	logger            sharedLogging.Logger
+	queryOptimizer    *persistence.PostgreSQL18QueryOptimizer
+	returningExecutor *persistence.PostgreSQL18ReturningExecutor
+	auditLogger       *persistence.AuditLogger
+	tracker           *persistence.DataModificationTracker
 }
 
 // NewTokenBlacklistRepository 创建令牌黑名单仓储
 func NewTokenBlacklistRepository(db *gorm.DB, logger sharedLogging.Logger) *TokenBlacklistRepository {
+	return NewTokenBlacklistRepositoryWithConfig(db, logger, persistence.GetDefaultPostgreSQL18Config())
+}
+
+// NewTokenBlacklistRepositoryWithConfig 创建带配置的令牌黑名单仓储
+func NewTokenBlacklistRepositoryWithConfig(db *gorm.DB, logger sharedLogging.Logger, config *persistence.PostgreSQL18Config) *TokenBlacklistRepository {
+	// Create PostgreSQL 18 components
+	queryOptimizer, err := persistence.NewPostgreSQL18QueryOptimizer(db, config)
+	if err != nil {
+		logger.Warn("Failed to create query optimizer, continuing with basic functionality",
+			sharedLogging.NewField("error", err.Error()))
+	}
+
+	returningExecutor, err := persistence.NewPostgreSQL18ReturningExecutor(db, config)
+	if err != nil {
+		logger.Warn("Failed to create returning executor, continuing with basic functionality",
+			sharedLogging.NewField("error", err.Error()))
+	}
+
+	var auditLogger *persistence.AuditLogger
+	var tracker *persistence.DataModificationTracker
+
+	if returningExecutor != nil {
+		auditLogger = persistence.NewAuditLogger(returningExecutor, db)
+		tracker = persistence.NewDataModificationTracker(returningExecutor, auditLogger)
+	}
+
 	return &TokenBlacklistRepository{
-		db:     db,
-		logger: logger,
+		db:                db,
+		logger:            logger,
+		queryOptimizer:    queryOptimizer,
+		returningExecutor: returningExecutor,
+		auditLogger:       auditLogger,
+		tracker:           tracker,
 	}
 }
 
@@ -83,12 +118,49 @@ func isDuplicateKeyError(err error) bool {
 		strings.Contains(errStr, "duplicate key value")
 }
 
-// AddToBlacklist 添加令牌到黑名单
+// AddToBlacklist 添加令牌到黑名单 (使用 PostgreSQL 18 RETURNING NEW 进行审计)
 func (r *TokenBlacklistRepository) AddToBlacklist(ctx context.Context, tokenHash string, expiresAt time.Time, reason string) error {
 	// 创建领域对象
 	blacklist, err := domain.NewTokenBlacklist(tokenHash, expiresAt, reason)
 	if err != nil {
 		return shareddomain.NewValidationError(fmt.Sprintf("invalid blacklist data: %v", err))
+	}
+
+	// Try to use RETURNING NEW for audit if available
+	if r.tracker != nil {
+		userContext := map[string]string{
+			"user_id":    "system",
+			"ip_address": "internal",
+			"user_agent": "token_blacklist_service",
+		}
+
+		data := map[string]interface{}{
+			"id":         generateID(),
+			"token_hash": blacklist.TokenHash(),
+			"expires_at": blacklist.ExpiresAt(),
+			"reason":     blacklist.Reason(),
+			"created_at": time.Now(),
+		}
+
+		_, err := r.tracker.TrackInsert(ctx, "token_blacklist", data, userContext)
+		if err == nil {
+			return nil
+		}
+
+		// Check if it's a duplicate key error
+		if isDuplicateKeyError(err) {
+			r.logger.Warn("Attempted to add duplicate token to blacklist",
+				sharedLogging.NewField("token_hash", tokenHash),
+				sharedLogging.NewField("expires_at", expiresAt.UTC()),
+				sharedLogging.NewField("reason", reason),
+				sharedLogging.NewField("timestamp", time.Now().UTC()),
+			)
+			return shareddomain.NewAlreadyExistsError("token already in blacklist")
+		}
+
+		// If RETURNING fails, fall back to standard insert
+		r.logger.Warn("RETURNING NEW failed, falling back to standard insert",
+			sharedLogging.NewField("error", err.Error()))
 	}
 
 	// 转换为数据模型
@@ -126,8 +198,26 @@ func (r *TokenBlacklistRepository) AddTokenToBlacklist(ctx context.Context, toke
 	return r.AddToBlacklist(ctx, tokenHash, expiresAt, reason)
 }
 
-// IsBlacklisted 检查令牌是否在黑名单中
+// IsBlacklisted 检查令牌是否在黑名单中 (使用 PostgreSQL 18 跳跃扫描优化)
 func (r *TokenBlacklistRepository) IsBlacklisted(ctx context.Context, tokenHash string) (bool, error) {
+	// Try to use skip scan optimization if available
+	if r.queryOptimizer != nil {
+		optimizedQuery, err := r.queryOptimizer.OptimizeORConditions(ctx, "token_blacklist", []string{
+			fmt.Sprintf("token_hash = '%s'", tokenHash),
+			fmt.Sprintf("expires_at > '%s'", time.Now().Format(time.RFC3339)),
+		})
+		if err == nil {
+			var count int64
+			err = r.db.WithContext(ctx).Raw("SELECT COUNT(*) FROM (" + optimizedQuery + ") as optimized_query").Count(&count).Error
+			if err == nil {
+				return count > 0, nil
+			}
+			// If optimized query fails, fall back to standard query
+			r.logger.Warn("Skip scan optimization failed, falling back to standard query",
+				sharedLogging.NewField("error", err.Error()))
+		}
+	}
+
 	var count int64
 
 	// 查询黑名单中是否存在该令牌哈希，并且未过期
@@ -172,8 +262,31 @@ func (r *TokenBlacklistRepository) GetBlacklistEntry(ctx context.Context, tokenH
 	return r.modelToDomain(&model)
 }
 
-// CleanupExpiredEntries 清理过期的黑名单条目
+// CleanupExpiredEntries 清理过期的黑名单条目 (使用 PostgreSQL 18 RETURNING OLD 进行审计)
 func (r *TokenBlacklistRepository) CleanupExpiredEntries(ctx context.Context) error {
+	// Try to use RETURNING OLD for audit if available
+	if r.tracker != nil {
+		userContext := map[string]string{
+			"user_id":    "system",
+			"ip_address": "internal",
+			"user_agent": "cleanup_service",
+		}
+
+		result, err := r.tracker.TrackDelete(ctx, "token_blacklist", "expires_at <= $1", []interface{}{time.Now()}, userContext)
+		if err == nil {
+			if result.RowsAffected > 0 {
+				r.logger.Info("Cleaned up expired blacklist entries with audit",
+					sharedLogging.NewField("entries_cleaned", result.RowsAffected),
+					sharedLogging.NewField("timestamp", time.Now().UTC()),
+				)
+			}
+			return nil
+		}
+		// If RETURNING fails, fall back to standard delete
+		r.logger.Warn("RETURNING OLD failed, falling back to standard delete",
+			sharedLogging.NewField("error", err.Error()))
+	}
+
 	// 批量删除过期条目
 	result := r.db.WithContext(ctx).
 		Where("expires_at <= ?", time.Now()).

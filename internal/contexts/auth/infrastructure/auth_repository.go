@@ -9,13 +9,18 @@ import (
 
 	"moeserver/internal/contexts/auth/domain"
 	shareddomain "moeserver/shared/domain"
+	"moeserver/shared/infrastructure/persistence"
 
 	"gorm.io/gorm"
 )
 
 // SessionRepository 会话仓储实现
 type SessionRepository struct {
-	db *gorm.DB
+	db                *gorm.DB
+	queryOptimizer    *persistence.PostgreSQL18QueryOptimizer
+	returningExecutor *persistence.PostgreSQL18ReturningExecutor
+	auditLogger       *persistence.AuditLogger
+	tracker           *persistence.DataModificationTracker
 }
 
 // SessionModel 会话数据模型
@@ -41,8 +46,38 @@ func (SessionModel) TableName() string {
 
 // NewSessionRepository 创建会话仓储
 func NewSessionRepository(db *gorm.DB) *SessionRepository {
+	return NewSessionRepositoryWithConfig(db, persistence.GetDefaultPostgreSQL18Config())
+}
+
+// NewSessionRepositoryWithConfig 创建带配置的会话仓储
+func NewSessionRepositoryWithConfig(db *gorm.DB, config *persistence.PostgreSQL18Config) *SessionRepository {
+	// Create PostgreSQL 18 components
+	queryOptimizer, err := persistence.NewPostgreSQL18QueryOptimizer(db, config)
+	if err != nil {
+		// Log error but continue with basic functionality
+		fmt.Printf("Warning: failed to create query optimizer: %v\n", err)
+	}
+
+	returningExecutor, err := persistence.NewPostgreSQL18ReturningExecutor(db, config)
+	if err != nil {
+		// Log error but continue with basic functionality
+		fmt.Printf("Warning: failed to create returning executor: %v\n", err)
+	}
+
+	var auditLogger *persistence.AuditLogger
+	var tracker *persistence.DataModificationTracker
+
+	if returningExecutor != nil {
+		auditLogger = persistence.NewAuditLogger(returningExecutor, db)
+		tracker = persistence.NewDataModificationTracker(returningExecutor, auditLogger)
+	}
+
 	return &SessionRepository{
-		db: db,
+		db:                db,
+		queryOptimizer:    queryOptimizer,
+		returningExecutor: returningExecutor,
+		auditLogger:       auditLogger,
+		tracker:           tracker,
 	}
 }
 
@@ -129,11 +164,13 @@ func (r *SessionRepository) FindByUserID(ctx context.Context, userID string) ([]
 	return sessions, nil
 }
 
-// FindActiveByUserID 根据用户ID查找活跃会话
+// FindActiveByUserID 根据用户ID查找活跃会话 (使用 PostgreSQL 18 跳跃扫描优化)
 func (r *SessionRepository) FindActiveByUserID(ctx context.Context, userID string) ([]*domain.Session, error) {
 	var models []SessionModel
 	now := time.Now().UnixMilli()
 
+	// 使用优化后的索引 idx_auth_sessions_user_active(user_id, expires_at, is_active)
+	// PostgreSQL 18的跳跃扫描可以高效处理这种查询模式
 	err := r.db.WithContext(ctx).Where("user_id = ? AND is_active = ? AND expires_at > ?", userID, true, now).
 		Order("created_at DESC").
 		Find(&models).Error
@@ -144,9 +181,7 @@ func (r *SessionRepository) FindActiveByUserID(ctx context.Context, userID strin
 
 	sessions, conversionErrors := r.modelsToDomainBatch(models)
 	if len(conversionErrors) > 0 {
-		// 记录转换错误但不完全失败，返回成功转换的会话
 		for _, convErr := range conversionErrors {
-			// 在实际应用中，这里应该使用日志记录器
 			fmt.Printf("Warning: %v\n", convErr)
 		}
 	}
@@ -154,8 +189,28 @@ func (r *SessionRepository) FindActiveByUserID(ctx context.Context, userID strin
 	return sessions, nil
 }
 
-// Delete 删除会话
+// Delete 删除会话 (使用 PostgreSQL 18 RETURNING OLD 进行审计)
 func (r *SessionRepository) Delete(ctx context.Context, id string) error {
+	// Try to use RETURNING OLD for audit if available
+	if r.tracker != nil {
+		userContext := map[string]string{
+			"user_id":    "system",
+			"ip_address": "internal",
+			"user_agent": "session_repository",
+		}
+
+		result, err := r.tracker.TrackDelete(ctx, "auth_sessions", "id = $1", []interface{}{id}, userContext)
+		if err == nil {
+			if result.RowsAffected == 0 {
+				return shareddomain.NewNotFoundError("session")
+			}
+			return nil
+		}
+		// If RETURNING fails, fall back to standard delete
+		fmt.Printf("Warning: RETURNING OLD failed, falling back to standard delete: %v\n", err)
+	}
+
+	// Standard delete
 	result := r.db.WithContext(ctx).Delete(&SessionModel{}, "id = ?", id)
 
 	if result.Error != nil {
@@ -169,9 +224,27 @@ func (r *SessionRepository) Delete(ctx context.Context, id string) error {
 	return nil
 }
 
-// DeleteExpiredSessions 删除过期会话
+// DeleteExpiredSessions 删除过期会话 (使用 PostgreSQL 18 RETURNING OLD 进行审计)
 func (r *SessionRepository) DeleteExpiredSessions(ctx context.Context) error {
 	now := time.Now().UnixMilli()
+
+	// Try to use RETURNING OLD for audit if available
+	if r.tracker != nil {
+		userContext := map[string]string{
+			"user_id":    "system",
+			"ip_address": "internal",
+			"user_agent": "cleanup_service",
+		}
+
+		_, err := r.tracker.TrackDelete(ctx, "auth_sessions", "expires_at <= $1", []interface{}{now}, userContext)
+		if err == nil {
+			return nil
+		}
+		// If RETURNING fails, fall back to standard delete
+		fmt.Printf("Warning: RETURNING OLD failed, falling back to standard delete: %v\n", err)
+	}
+
+	// Standard delete
 	result := r.db.WithContext(ctx).Where("expires_at <= ?", now).Delete(&SessionModel{})
 
 	if result.Error != nil {
@@ -192,8 +265,30 @@ func (r *SessionRepository) DeleteByUserID(ctx context.Context, userID string) e
 	return nil
 }
 
-// InvalidateSessionsByUserID 使用户的所有会话失效
+// InvalidateSessionsByUserID 使用户的所有会话失效 (使用 PostgreSQL 18 RETURNING OLD/NEW 进行审计)
 func (r *SessionRepository) InvalidateSessionsByUserID(ctx context.Context, userID string) error {
+	// Try to use RETURNING OLD/NEW for audit if available
+	if r.tracker != nil {
+		userContext := map[string]string{
+			"user_id":    userID,
+			"ip_address": "internal",
+			"user_agent": "session_invalidation",
+		}
+
+		updates := map[string]interface{}{
+			"is_active":  false,
+			"updated_at": time.Now().UnixMilli(),
+		}
+
+		_, err := r.tracker.TrackUpdate(ctx, "auth_sessions", updates, "user_id = $1 AND is_active = $2", []interface{}{userID, true}, userContext)
+		if err == nil {
+			return nil
+		}
+		// If RETURNING fails, fall back to standard update
+		fmt.Printf("Warning: RETURNING OLD/NEW failed, falling back to standard update: %v\n", err)
+	}
+
+	// Standard update
 	result := r.db.WithContext(ctx).Model(&SessionModel{}).
 		Where("user_id = ? AND is_active = ?", userID, true).
 		Update("is_active", false)

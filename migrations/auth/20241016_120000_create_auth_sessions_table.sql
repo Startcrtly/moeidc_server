@@ -16,12 +16,13 @@ CREATE TABLE IF NOT EXISTS auth_sessions (
     updated_at TIMESTAMP DEFAULT NOW()
 );
 
--- Create indexes for auth_sessions
+-- Create indexes for auth_sessions (优化为支持PostgreSQL 18跳跃扫描)
 CREATE INDEX IF NOT EXISTS idx_auth_sessions_session_id ON auth_sessions(session_id);
 CREATE INDEX IF NOT EXISTS idx_auth_sessions_user_id ON auth_sessions(user_id);
 CREATE INDEX IF NOT EXISTS idx_auth_sessions_expires_at ON auth_sessions(expires_at);
 CREATE INDEX IF NOT EXISTS idx_auth_sessions_is_active ON auth_sessions(is_active);
-CREATE INDEX IF NOT EXISTS idx_auth_sessions_user_active ON auth_sessions(user_id, is_active, expires_at);
+-- 优化多列索引顺序以支持跳跃扫描: user_id, expires_at, is_active
+CREATE INDEX IF NOT EXISTS idx_auth_sessions_user_active ON auth_sessions(user_id, expires_at, is_active);
 
 -- Add comments
 COMMENT ON TABLE auth_sessions IS 'Authentication sessions for user login management';

@@ -15,11 +15,12 @@ CREATE TABLE IF NOT EXISTS users (
     version INTEGER DEFAULT 1
 );
 
--- Create indexes for users
+-- Create indexes for users (优化为支持PostgreSQL 18跳跃扫描)
 CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username ON users(username);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email ON users(email);
 CREATE INDEX IF NOT EXISTS idx_users_is_active ON users(is_active);
-CREATE INDEX IF NOT EXISTS idx_users_created_at ON users(created_at);
+-- 优化多列索引以支持跳跃扫描: is_active, created_at (允许只通过created_at查询)
+CREATE INDEX IF NOT EXISTS idx_users_active_created ON users(is_active, created_at);
 CREATE INDEX IF NOT EXISTS idx_users_last_login_at ON users(last_login_at);
 
 -- Add constraints
