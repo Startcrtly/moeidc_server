@@ -4,9 +4,12 @@ import (
 	"fmt"
 
 	"moeserver/internal/contexts/user/application"
+	"moeserver/internal/contexts/user/application/service"
 	"moeserver/internal/contexts/user/domain"
 	"moeserver/shared/infrastructure"
 	"moeserver/shared/infrastructure/container"
+	"moeserver/shared/infrastructure/database"
+	"moeserver/shared/infrastructure/logging"
 
 	"gorm.io/gorm"
 )
@@ -43,6 +46,19 @@ func (p *UserServiceProvider) Register(c container.Container) error {
 		return fmt.Errorf("failed to register user repository: %w", err)
 	}
 
+	// 注册UID映射仓储
+	err = c.RegisterSingleton("user.uid_repository", func() interface{} {
+		db := c.Get("database").(database.Database)
+		logger := c.Get("logger").(logging.Logger)
+		baseRepo := NewUIDMappingRepository(db, logger)
+
+		cache := c.Get("cache").(infrastructure.Cache)
+		return NewCachedUIDMappingRepository(baseRepo, cache, logger)
+	})
+	if err != nil {
+		return fmt.Errorf("failed to register uid repository: %w", err)
+	}
+
 	// 注册用户应用服务
 	err = c.RegisterSingleton("user.user_service", func() interface{} {
 		userRepo := c.Get("user.user_repository").(domain.UserRepository)
@@ -53,6 +69,28 @@ func (p *UserServiceProvider) Register(c container.Container) error {
 	})
 	if err != nil {
 		return fmt.Errorf("failed to register user service: %w", err)
+	}
+
+	// 注册UID服务
+	err = c.RegisterSingleton("user.uid_service", func() interface{} {
+		uidRepo := c.Get("user.uid_repository").(domain.UIDMappingRepository)
+		cache := c.Get("cache").(infrastructure.Cache)
+		logger := c.Get("logger").(logging.Logger)
+		return service.NewUIDService(uidRepo, cache, logger)
+	})
+	if err != nil {
+		return fmt.Errorf("failed to register uid service: %w", err)
+	}
+
+	// 注册UID查询服务
+	err = c.RegisterSingleton("user.uid_query_service", func() interface{} {
+		uidRepo := c.Get("user.uid_repository").(domain.UIDMappingRepository)
+		cache := c.Get("cache").(infrastructure.Cache)
+		logger := c.Get("logger").(logging.Logger)
+		return service.NewUIDQueryService(uidRepo, cache, logger)
+	})
+	if err != nil {
+		return fmt.Errorf("failed to register uid query service: %w", err)
 	}
 
 	// 注册UserProfile仓储 - 暂时注释掉，等待具体实现
