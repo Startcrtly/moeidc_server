@@ -50,14 +50,14 @@ func (RolePermissionModel) TableName() string {
 
 // UserRoleModel 用户角色关联数据模型
 type UserRoleModel struct {
-	ID         string  `gorm:"column:id;primaryKey;type:varchar(36)" json:"id"`
-	UserID     string  `gorm:"column:user_id;type:varchar(36);not null;index" json:"user_id"`
-	RoleID     string  `gorm:"column:role_id;type:varchar(36);not null;index" json:"role_id"`
-	AssignedBy string  `gorm:"column:assigned_by;type:varchar(36);not null" json:"assigned_by"`
-	AssignedAt int64   `gorm:"column:assigned_at;not null" json:"assigned_at"`
-	ExpiresAt  *int64  `gorm:"column:expires_at" json:"expires_at"`
-	IsActive   bool    `gorm:"column:is_active;default:true" json:"is_active"`
-	CreatedAt  int64   `gorm:"column:created_at;autoCreateTime" json:"created_at"`
+	ID         string `gorm:"column:id;primaryKey;type:varchar(36)" json:"id"`
+	UserID     string `gorm:"column:user_id;type:varchar(36);not null;index" json:"user_id"`
+	RoleID     string `gorm:"column:role_id;type:varchar(36);not null;index" json:"role_id"`
+	AssignedBy string `gorm:"column:assigned_by;type:varchar(36);not null" json:"assigned_by"`
+	AssignedAt int64  `gorm:"column:assigned_at;not null" json:"assigned_at"`
+	ExpiresAt  *int64 `gorm:"column:expires_at" json:"expires_at"`
+	IsActive   bool   `gorm:"column:is_active;default:true" json:"is_active"`
+	CreatedAt  int64  `gorm:"column:created_at;autoCreateTime" json:"created_at"`
 }
 
 // TableName 指定表名
@@ -100,4 +100,86 @@ func (ur *UserRoleModel) GetAssignedAtTime() time.Time {
 // SetAssignedAtTime 设置分配时间
 func (ur *UserRoleModel) SetAssignedAtTime(t time.Time) {
 	ur.AssignedAt = t.UnixMilli()
+}
+
+// PermissionGroupModel 权限组数据模型
+type PermissionGroupModel struct {
+	ID          string  `gorm:"column:id;primaryKey;type:varchar(36)" json:"id"`
+	Name        string  `gorm:"column:name;type:varchar(100);uniqueIndex;not null" json:"name"`
+	Description string  `gorm:"column:description;type:text" json:"description"`
+	ParentID    *string `gorm:"column:parent_id;type:varchar(36);index" json:"parent_id"`
+	IsActive    bool    `gorm:"column:is_active;default:true" json:"is_active"`
+	CreatedAt   int64   `gorm:"column:created_at;not null" json:"created_at"`
+	UpdatedAt   int64   `gorm:"column:updated_at;not null" json:"updated_at"`
+	Version     int     `gorm:"column:version;default:1" json:"version"`
+}
+
+// TableName 指定表名
+func (PermissionGroupModel) TableName() string {
+	return "rbac_permission_groups"
+}
+
+// PermissionGroupRoleModel 权限组角色关联数据模型
+type PermissionGroupRoleModel struct {
+	PermissionGroupID string `gorm:"column:permission_group_id;type:varchar(36);primaryKey" json:"permission_group_id"`
+	RoleID            string `gorm:"column:role_id;type:varchar(36);primaryKey" json:"role_id"`
+	AssignedAt        int64  `gorm:"column:assigned_at;not null" json:"assigned_at"`
+}
+
+// TableName 指定表名
+func (PermissionGroupRoleModel) TableName() string {
+	return "rbac_permission_group_roles"
+}
+
+// UserPermissionGroupModel 用户权限组关联数据模型
+type UserPermissionGroupModel struct {
+	ID                string `gorm:"column:id;primaryKey;type:varchar(36)" json:"id"`
+	UserID            string `gorm:"column:user_id;type:varchar(36);not null;index" json:"user_id"`
+	PermissionGroupID string `gorm:"column:permission_group_id;type:varchar(36);not null;index" json:"permission_group_id"`
+	AssignedBy        string `gorm:"column:assigned_by;type:varchar(36);not null" json:"assigned_by"`
+	AssignedAt        int64  `gorm:"column:assigned_at;not null" json:"assigned_at"`
+	ExpiresAt         *int64 `gorm:"column:expires_at" json:"expires_at"`
+	IsActive          bool   `gorm:"column:is_active;default:true" json:"is_active"`
+}
+
+// TableName 指定表名
+func (UserPermissionGroupModel) TableName() string {
+	return "rbac_user_permission_groups"
+}
+
+// IsExpired 检查用户权限组是否已过期
+func (upg *UserPermissionGroupModel) IsExpired() bool {
+	if upg.ExpiresAt == nil {
+		return false
+	}
+	return time.Now().UnixMilli() > *upg.ExpiresAt
+}
+
+// GetExpiresAtTime 获取过期时间
+func (upg *UserPermissionGroupModel) GetExpiresAtTime() *time.Time {
+	if upg.ExpiresAt == nil {
+		return nil
+	}
+	t := time.UnixMilli(*upg.ExpiresAt)
+	return &t
+}
+
+// SetExpiresAtTime 设置过期时间
+func (upg *UserPermissionGroupModel) SetExpiresAtTime(t *time.Time) {
+	if t == nil {
+		upg.ExpiresAt = nil
+	} else {
+		timestamp := t.UnixMilli()
+		upg.ExpiresAt = &timestamp
+	}
+}
+
+// GetAssignedAtTime 获取分配时间
+func (upg *UserPermissionGroupModel) GetAssignedAtTime() time.Time {
+	return time.UnixMilli(upg.AssignedAt)
+}
+
+// SetAssignedAtTime 设置分配时间
+func (upg *UserPermissionGroupModel) SetAssignedAtTime(t time.Time) {
+	upg.AssignedAt = t.UnixMilli()
 }

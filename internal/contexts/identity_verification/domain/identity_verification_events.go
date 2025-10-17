@@ -9,12 +9,12 @@ import (
 
 // IdentityVerificationSubmittedEvent 实名认证提交事件
 type IdentityVerificationSubmittedEvent struct {
-	eventID         string
-	aggregateID     string
-	userID          string
-	submittedAt     time.Time
-	occurredOn      time.Time
-	eventVersion    int
+	eventID      string
+	aggregateID  string
+	userID       string
+	submittedAt  time.Time
+	occurredOn   time.Time
+	eventVersion int
 }
 
 // NewIdentityVerificationSubmittedEvent 创建实名认证提交事件
@@ -29,12 +29,14 @@ func NewIdentityVerificationSubmittedEvent(aggregateID, userID string, submitted
 	}
 }
 
-func (e *IdentityVerificationSubmittedEvent) EventID() string        { return e.eventID }
-func (e *IdentityVerificationSubmittedEvent) EventType() string      { return "IdentityVerificationSubmitted" }
-func (e *IdentityVerificationSubmittedEvent) AggregateID() string    { return e.aggregateID }
-func (e *IdentityVerificationSubmittedEvent) AggregateType() string  { return "IdentityVerification" }
-func (e *IdentityVerificationSubmittedEvent) OccurredOn() time.Time  { return e.occurredOn }
-func (e *IdentityVerificationSubmittedEvent) EventVersion() int      { return e.eventVersion }
+func (e *IdentityVerificationSubmittedEvent) EventID() string { return e.eventID }
+func (e *IdentityVerificationSubmittedEvent) EventType() string {
+	return "IdentityVerificationSubmitted"
+}
+func (e *IdentityVerificationSubmittedEvent) AggregateID() string   { return e.aggregateID }
+func (e *IdentityVerificationSubmittedEvent) AggregateType() string { return "IdentityVerification" }
+func (e *IdentityVerificationSubmittedEvent) OccurredOn() time.Time { return e.occurredOn }
+func (e *IdentityVerificationSubmittedEvent) EventVersion() int     { return e.eventVersion }
 
 func (e *IdentityVerificationSubmittedEvent) EventData() map[string]any {
 	return map[string]any{
@@ -71,12 +73,12 @@ func NewIdentityVerificationVerifiedEvent(aggregateID, userID, verifierID string
 	}
 }
 
-func (e *IdentityVerificationVerifiedEvent) EventID() string        { return e.eventID }
-func (e *IdentityVerificationVerifiedEvent) EventType() string      { return "IdentityVerificationVerified" }
-func (e *IdentityVerificationVerifiedEvent) AggregateID() string    { return e.aggregateID }
-func (e *IdentityVerificationVerifiedEvent) AggregateType() string  { return "IdentityVerification" }
-func (e *IdentityVerificationVerifiedEvent) OccurredOn() time.Time  { return e.occurredOn }
-func (e *IdentityVerificationVerifiedEvent) EventVersion() int      { return e.eventVersion }
+func (e *IdentityVerificationVerifiedEvent) EventID() string       { return e.eventID }
+func (e *IdentityVerificationVerifiedEvent) EventType() string     { return "IdentityVerificationVerified" }
+func (e *IdentityVerificationVerifiedEvent) AggregateID() string   { return e.aggregateID }
+func (e *IdentityVerificationVerifiedEvent) AggregateType() string { return "IdentityVerification" }
+func (e *IdentityVerificationVerifiedEvent) OccurredOn() time.Time { return e.occurredOn }
+func (e *IdentityVerificationVerifiedEvent) EventVersion() int     { return e.eventVersion }
 
 func (e *IdentityVerificationVerifiedEvent) EventData() map[string]any {
 	return map[string]any{
@@ -116,12 +118,12 @@ func NewIdentityVerificationRejectedEvent(aggregateID, userID, verifierID, rejec
 	}
 }
 
-func (e *IdentityVerificationRejectedEvent) EventID() string        { return e.eventID }
-func (e *IdentityVerificationRejectedEvent) EventType() string      { return "IdentityVerificationRejected" }
-func (e *IdentityVerificationRejectedEvent) AggregateID() string    { return e.aggregateID }
-func (e *IdentityVerificationRejectedEvent) AggregateType() string  { return "IdentityVerification" }
-func (e *IdentityVerificationRejectedEvent) OccurredOn() time.Time  { return e.occurredOn }
-func (e *IdentityVerificationRejectedEvent) EventVersion() int      { return e.eventVersion }
+func (e *IdentityVerificationRejectedEvent) EventID() string       { return e.eventID }
+func (e *IdentityVerificationRejectedEvent) EventType() string     { return "IdentityVerificationRejected" }
+func (e *IdentityVerificationRejectedEvent) AggregateID() string   { return e.aggregateID }
+func (e *IdentityVerificationRejectedEvent) AggregateType() string { return "IdentityVerification" }
+func (e *IdentityVerificationRejectedEvent) OccurredOn() time.Time { return e.occurredOn }
+func (e *IdentityVerificationRejectedEvent) EventVersion() int     { return e.eventVersion }
 
 func (e *IdentityVerificationRejectedEvent) EventData() map[string]any {
 	return map[string]any{
@@ -158,12 +160,12 @@ func NewIdentityVerificationExpiredEvent(aggregateID, userID string, expiredAt t
 	}
 }
 
-func (e *IdentityVerificationExpiredEvent) EventID() string        { return e.eventID }
-func (e *IdentityVerificationExpiredEvent) EventType() string      { return "IdentityVerificationExpired" }
-func (e *IdentityVerificationExpiredEvent) AggregateID() string    { return e.aggregateID }
-func (e *IdentityVerificationExpiredEvent) AggregateType() string  { return "IdentityVerification" }
-func (e *IdentityVerificationExpiredEvent) OccurredOn() time.Time  { return e.occurredOn }
-func (e *IdentityVerificationExpiredEvent) EventVersion() int      { return e.eventVersion }
+func (e *IdentityVerificationExpiredEvent) EventID() string       { return e.eventID }
+func (e *IdentityVerificationExpiredEvent) EventType() string     { return "IdentityVerificationExpired" }
+func (e *IdentityVerificationExpiredEvent) AggregateID() string   { return e.aggregateID }
+func (e *IdentityVerificationExpiredEvent) AggregateType() string { return "IdentityVerification" }
+func (e *IdentityVerificationExpiredEvent) OccurredOn() time.Time { return e.occurredOn }
+func (e *IdentityVerificationExpiredEvent) EventVersion() int     { return e.eventVersion }
 
 func (e *IdentityVerificationExpiredEvent) EventData() map[string]any {
 	return map[string]any{
@@ -178,12 +180,12 @@ func (e *IdentityVerificationExpiredEvent) Serialize() ([]byte, error) {
 
 // IdentityVerificationResubmittedEvent 实名认证重新提交事件
 type IdentityVerificationResubmittedEvent struct {
-	eventID      string
-	aggregateID  string
-	userID       string
+	eventID       string
+	aggregateID   string
+	userID        string
 	resubmittedAt time.Time
-	occurredOn   time.Time
-	eventVersion int
+	occurredOn    time.Time
+	eventVersion  int
 }
 
 // NewIdentityVerificationResubmittedEvent 创建实名认证重新提交事件
@@ -198,12 +200,14 @@ func NewIdentityVerificationResubmittedEvent(aggregateID, userID string, resubmi
 	}
 }
 
-func (e *IdentityVerificationResubmittedEvent) EventID() string        { return e.eventID }
-func (e *IdentityVerificationResubmittedEvent) EventType() string      { return "IdentityVerificationResubmitted" }
-func (e *IdentityVerificationResubmittedEvent) AggregateID() string    { return e.aggregateID }
-func (e *IdentityVerificationResubmittedEvent) AggregateType() string  { return "IdentityVerification" }
-func (e *IdentityVerificationResubmittedEvent) OccurredOn() time.Time  { return e.occurredOn }
-func (e *IdentityVerificationResubmittedEvent) EventVersion() int      { return e.eventVersion }
+func (e *IdentityVerificationResubmittedEvent) EventID() string { return e.eventID }
+func (e *IdentityVerificationResubmittedEvent) EventType() string {
+	return "IdentityVerificationResubmitted"
+}
+func (e *IdentityVerificationResubmittedEvent) AggregateID() string   { return e.aggregateID }
+func (e *IdentityVerificationResubmittedEvent) AggregateType() string { return "IdentityVerification" }
+func (e *IdentityVerificationResubmittedEvent) OccurredOn() time.Time { return e.occurredOn }
+func (e *IdentityVerificationResubmittedEvent) EventVersion() int     { return e.eventVersion }
 
 func (e *IdentityVerificationResubmittedEvent) EventData() map[string]any {
 	return map[string]any{
@@ -215,3 +219,26 @@ func (e *IdentityVerificationResubmittedEvent) EventData() map[string]any {
 func (e *IdentityVerificationResubmittedEvent) Serialize() ([]byte, error) {
 	return json.Marshal(e.EventData())
 }
+
+// Getter methods for IdentityVerificationSubmittedEvent
+func (e *IdentityVerificationSubmittedEvent) UserID() string         { return e.userID }
+func (e *IdentityVerificationSubmittedEvent) SubmittedAt() time.Time { return e.submittedAt }
+
+// Getter methods for IdentityVerificationVerifiedEvent
+func (e *IdentityVerificationVerifiedEvent) UserID() string        { return e.userID }
+func (e *IdentityVerificationVerifiedEvent) VerifierID() string    { return e.verifierID }
+func (e *IdentityVerificationVerifiedEvent) VerifiedAt() time.Time { return e.verifiedAt }
+
+// Getter methods for IdentityVerificationRejectedEvent
+func (e *IdentityVerificationRejectedEvent) UserID() string        { return e.userID }
+func (e *IdentityVerificationRejectedEvent) VerifierID() string    { return e.verifierID }
+func (e *IdentityVerificationRejectedEvent) Reason() string        { return e.rejectionReason }
+func (e *IdentityVerificationRejectedEvent) RejectedAt() time.Time { return e.rejectedAt }
+
+// Getter methods for IdentityVerificationExpiredEvent
+func (e *IdentityVerificationExpiredEvent) UserID() string       { return e.userID }
+func (e *IdentityVerificationExpiredEvent) ExpiredAt() time.Time { return e.expiredAt }
+
+// Getter methods for IdentityVerificationResubmittedEvent
+func (e *IdentityVerificationResubmittedEvent) UserID() string           { return e.userID }
+func (e *IdentityVerificationResubmittedEvent) ResubmittedAt() time.Time { return e.resubmittedAt }

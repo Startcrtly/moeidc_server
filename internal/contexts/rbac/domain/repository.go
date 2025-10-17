@@ -10,6 +10,8 @@ type RBACRepository interface {
 	RoleRepository
 	PermissionRepository
 	UserRoleRepository
+	PermissionGroupRepository
+	UserPermissionGroupRepository
 	PermissionQueryRepository
 	TransactionRepository
 }
@@ -223,6 +225,69 @@ type RBACDomainService interface {
 	ValidateUserRoleIntegrity(ctx context.Context, userID *UserID) error
 }
 
+// PermissionGroupRepository 权限组仓储接口
+type PermissionGroupRepository interface {
+	// SavePermissionGroup 基本CRUD操作
+	SavePermissionGroup(ctx context.Context, group *PermissionGroup) error
+	FindPermissionGroupByID(ctx context.Context, id *PermissionGroupID) (*PermissionGroup, error)
+	FindPermissionGroupByName(ctx context.Context, name string) (*PermissionGroup, error)
+	FindAllPermissionGroups(ctx context.Context) ([]*PermissionGroup, error)
+	FindActivePermissionGroups(ctx context.Context) ([]*PermissionGroup, error)
+	DeletePermissionGroup(ctx context.Context, id *PermissionGroupID) error
+
+	// FindChildPermissionGroups 层级结构查询
+	FindChildPermissionGroups(ctx context.Context, parentID *PermissionGroupID) ([]*PermissionGroup, error)
+	FindRootPermissionGroups(ctx context.Context) ([]*PermissionGroup, error)
+	FindPermissionGroupHierarchy(ctx context.Context, id *PermissionGroupID) ([]*PermissionGroup, error)
+	CheckCircularReference(ctx context.Context, id *PermissionGroupID, parentID *PermissionGroupID) (bool, error)
+
+	// SavePermissionGroups 批量操作
+	SavePermissionGroups(ctx context.Context, groups []*PermissionGroup) error
+	FindPermissionGroupsByIDs(ctx context.Context, ids []*PermissionGroupID) ([]*PermissionGroup, error)
+
+	// FindPermissionGroupsByNamePattern 查询操作
+	FindPermissionGroupsByNamePattern(ctx context.Context, pattern string) ([]*PermissionGroup, error)
+	CountPermissionGroups(ctx context.Context) (int64, error)
+	CountActivePermissionGroups(ctx context.Context) (int64, error)
+
+	// IsPermissionGroupInUse 权限组使用情况
+	IsPermissionGroupInUse(ctx context.Context, groupID *PermissionGroupID) (bool, error)
+	CountUsersWithPermissionGroup(ctx context.Context, groupID *PermissionGroupID) (int64, error)
+}
+
+// UserPermissionGroupRepository 用户权限组仓储接口
+type UserPermissionGroupRepository interface {
+	// SaveUserPermissionGroup 基本CRUD操作
+	SaveUserPermissionGroup(ctx context.Context, userGroup *UserPermissionGroup) error
+	FindUserPermissionGroupByID(ctx context.Context, id *UserPermissionGroupID) (*UserPermissionGroup, error)
+	FindUserPermissionGroups(ctx context.Context, userID *UserID) ([]*UserPermissionGroup, error)
+	FindActiveUserPermissionGroups(ctx context.Context, userID *UserID) ([]*UserPermissionGroup, error)
+	FindPermissionGroupUsers(ctx context.Context, groupID *PermissionGroupID) ([]*UserPermissionGroup, error)
+	DeleteUserPermissionGroup(ctx context.Context, id *UserPermissionGroupID) error
+
+	// FindUserPermissionGroupByUserAndGroup 用户权限组关系
+	FindUserPermissionGroupByUserAndGroup(ctx context.Context, userID *UserID, groupID *PermissionGroupID) (*UserPermissionGroup, error)
+	RemoveUserPermissionGroup(ctx context.Context, userID *UserID, groupID *PermissionGroupID) error
+
+	// SaveUserPermissionGroups 批量操作
+	SaveUserPermissionGroups(ctx context.Context, userGroups []*UserPermissionGroup) error
+	FindUserPermissionGroupsByIDs(ctx context.Context, ids []*UserPermissionGroupID) ([]*UserPermissionGroup, error)
+	RemoveUserPermissionGroups(ctx context.Context, userID *UserID, groupIDs []*PermissionGroupID) error
+
+	// FindExpiredUserPermissionGroups 过期管理
+	FindExpiredUserPermissionGroups(ctx context.Context) ([]*UserPermissionGroup, error)
+	FindExpiringUserPermissionGroups(ctx context.Context, within time.Duration) ([]*UserPermissionGroup, error)
+	MarkUserPermissionGroupsAsExpired(ctx context.Context, ids []*UserPermissionGroupID) error
+
+	// CountUserPermissionGroups 查询操作
+	CountUserPermissionGroups(ctx context.Context, userID *UserID) (int64, error)
+	CountPermissionGroupUsers(ctx context.Context, groupID *PermissionGroupID) (int64, error)
+	FindUsersByPermissionGroup(ctx context.Context, groupID *PermissionGroupID) ([]*UserID, error)
+
+	// FindUserPermissionGroupHistory 用户权限组历史
+	FindUserPermissionGroupHistory(ctx context.Context, userID *UserID) ([]*UserPermissionGroup, error)
+}
+
 // RBACQueryService RBAC查询服务接口
 type RBACQueryService interface {
 	// GetUserPermissionCodes 权限查询
@@ -234,6 +299,14 @@ type RBACQueryService interface {
 	GetUserActiveRoles(ctx context.Context, userID *UserID) ([]*Role, error)
 	GetRoleUsers(ctx context.Context, roleID *RoleID) ([]*UserID, error)
 
+	// GetUserEffectiveRoles 权限组相关查询
+	GetUserEffectiveRoles(ctx context.Context, userID *UserID) ([]*Role, error)
+	GetUserPermissionGroups(ctx context.Context, userID *UserID) ([]*PermissionGroup, error)
+	GetPermissionGroupRoles(ctx context.Context, groupID *PermissionGroupID) ([]*Role, error)
+	GetUserEffectivePermissions(ctx context.Context, userID *UserID) ([]*Permission, error)
+	GetUserInheritedRoles(ctx context.Context, userID *UserID) ([]*Role, error)
+	GetUserDirectRoles(ctx context.Context, userID *UserID) ([]*Role, error)
+
 	// GetPermissionUsageStatistics 统计查询
 	GetPermissionUsageStatistics(ctx context.Context) (map[string]int64, error)
 	GetRoleUsageStatistics(ctx context.Context) (map[string]int64, error)
@@ -243,4 +316,5 @@ type RBACQueryService interface {
 	SearchRoles(ctx context.Context, query string, limit, offset int) ([]*Role, int64, error)
 	SearchPermissions(ctx context.Context, query string, limit, offset int) ([]*Permission, int64, error)
 	SearchUserRoles(ctx context.Context, userID *UserID, query string, limit, offset int) ([]*UserRole, int64, error)
+	SearchPermissionGroups(ctx context.Context, query string, limit, offset int) ([]*PermissionGroup, int64, error)
 }

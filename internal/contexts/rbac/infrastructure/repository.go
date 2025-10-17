@@ -1356,3 +1356,1137 @@ func (r *RBACRepository) extractUserContext(ctx context.Context) map[string]stri
 
 	return userContext
 }
+
+// ============================================================================
+// 权限组仓储实现
+// ============================================================================
+
+// SavePermissionGroup 保存权限组
+func (r *RBACRepository) SavePermissionGroup(ctx context.Context, group *domain.PermissionGroup) error {
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		model := r.permissionGroupToModel(group)
+
+		// 检查是否存在
+		var existing PermissionGroupModel
+		err := tx.Where("id = ?", model.ID).First(&existing).Error
+
+		// 提取用户上下文信息用于审计
+		userContext := r.extractUserContext(ctx)
+
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			// 创建新记录
+			if r.tracker != nil {
+				data := map[string]interface{}{
+					"id":          model.ID,
+					"name":        model.Name,
+					"description": model.Description,
+					"parent_id":   model.ParentID,
+					"is_active":   model.IsActive,
+					"created_at":  model.CreatedAt,
+					"updated_at":  model.UpdatedAt,
+					"version":     model.Version,
+				}
+
+				result, trackErr := r.tracker.TrackInsert(ctx, "permission_groups", data, userContext)
+				if trackErr != nil {
+					if createErr := tx.Create(model).Error; createErr != nil {
+						return fmt.Errorf("failed to create permission group: %w", createErr)
+					}
+				} else {
+					fmt.Printf("Permission group created with audit: %d rows affected\n", result.RowsAffected)
+				}
+			} else {
+				if createErr := tx.Create(model).Error; createErr != nil {
+					return fmt.Errorf("failed to create permission group: %w", createErr)
+				}
+			}
+		} else if err != nil {
+			return fmt.Errorf("failed to check existing permission group: %w", err)
+		} else {
+			// 更新现有记录
+			if r.tracker != nil {
+				updates := map[string]interface{}{
+					"name":        model.Name,
+					"description": model.Description,
+					"parent_id":   model.ParentID,
+					"is_active":   model.IsActive,
+					"updated_at":  model.UpdatedAt,
+					"version":     model.Version,
+				}
+
+				result, trackErr := r.tracker.TrackUpdate(ctx, "permission_groups", updates, "id = $1", []interface{}{model.ID}, userContext)
+				if trackErr != nil {
+					if updateErr := tx.Model(&existing).Updates(model).Error; updateErr != nil {
+						return fmt.Errorf("failed to update permission group: %w", updateErr)
+					}
+				} else {
+					fmt.Printf("Permission group updated with audit: %d rows affected\n", result.RowsAffected)
+				}
+			} else {
+				if updateErr := tx.Model(&existing).Updates(model).Error; updateErr != nil {
+					return fmt.Errorf("failed to update permission group: %w", updateErr)
+				}
+			}
+		}
+
+		// 保存权限组角色关联
+		// 先删除现有的角色关联
+		if r.tracker != nil {
+			result, trackErr := r.tracker.TrackDelete(ctx, "permission_group_roles", "permission_group_id = $1", []interface{}{model.ID}, userContext)
+			if trackErr != nil {
+				if err := tx.Where("permission_group_id = ?", model.ID).Delete(&PermissionGroupRoleModel{}).Error; err != nil {
+					return fmt.Errorf("failed to delete existing permission group roles: %w", err)
+				}
+			} else {
+				fmt.Printf("Permission group roles deleted with audit: %d rows affected\n", result.RowsAffected)
+			}
+		} else {
+			if err := tx.Where("permission_group_id = ?", model.ID).Delete(&PermissionGroupRoleModel{}).Error; err != nil {
+				return fmt.Errorf("failed to delete existing permission group roles: %w", err)
+			}
+		}
+
+		// 添加新的角色关联
+		roles := group.Roles()
+		for _, roleID := range roles {
+			groupRole := &PermissionGroupRoleModel{
+				PermissionGroupID: model.ID,
+				RoleID:            roleID.Value(),
+				AssignedAt:        time.Now().UnixMilli(),
+			}
+
+			if r.tracker != nil {
+				data := map[string]interface{}{
+					"permission_group_id": groupRole.PermissionGroupID,
+					"role_id":             groupRole.RoleID,
+					"assigned_at":         groupRole.AssignedAt,
+				}
+
+				result, trackErr := r.tracker.TrackInsert(ctx, "permission_group_roles", data, userContext)
+				if trackErr != nil {
+					if err := tx.Create(groupRole).Error; err != nil {
+						return fmt.Errorf("failed to create permission group role: %w", err)
+					}
+				} else {
+					fmt.Printf("Permission group role created with audit: %d rows affected\n", result.RowsAffected)
+				}
+			} else {
+				if err := tx.Create(groupRole).Error; err != nil {
+					return fmt.Errorf("failed to create permission group role: %w", err)
+				}
+			}
+		}
+
+		return nil
+	})
+}
+
+// FindPermissionGroupByID 根据ID查找权限组
+func (r *RBACRepository) FindPermissionGroupByID(ctx context.Context, id *domain.PermissionGroupID) (*domain.PermissionGroup, error) {
+	var model PermissionGroupModel
+	err := r.db.WithContext(ctx).Where("id = ?", id.Value()).First(&model).Error
+
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, sharedDomain.NewNotFoundError("permission group")
+	}
+
+	if err != nil {
+		return nil, fmt.Errorf("failed to find permission group by ID: %w", err)
+	}
+
+	return r.modelToPermissionGroup(&model)
+}
+
+// FindPermissionGroupByName 根据名称查找权限组
+func (r *RBACRepository) FindPermissionGroupByName(ctx context.Context, name string) (*domain.PermissionGroup, error) {
+	var model PermissionGroupModel
+	err := r.db.WithContext(ctx).Where("name = ?", name).First(&model).Error
+
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, sharedDomain.NewNotFoundError("permission group")
+	}
+
+	if err != nil {
+		return nil, fmt.Errorf("failed to find permission group by name: %w", err)
+	}
+
+	return r.modelToPermissionGroup(&model)
+}
+
+// FindAllPermissionGroups 查找所有权限组
+func (r *RBACRepository) FindAllPermissionGroups(ctx context.Context) ([]*domain.PermissionGroup, error) {
+	var models []PermissionGroupModel
+	err := r.db.WithContext(ctx).Order("created_at DESC").Find(&models).Error
+
+	if err != nil {
+		return nil, fmt.Errorf("failed to find all permission groups: %w", err)
+	}
+
+	return r.modelsToPermissionGroups(models)
+}
+
+// FindActivePermissionGroups 查找活跃权限组
+func (r *RBACRepository) FindActivePermissionGroups(ctx context.Context) ([]*domain.PermissionGroup, error) {
+	var models []PermissionGroupModel
+	err := r.db.WithContext(ctx).Where("is_active = ?", true).Order("created_at DESC").Find(&models).Error
+
+	if err != nil {
+		return nil, fmt.Errorf("failed to find active permission groups: %w", err)
+	}
+
+	return r.modelsToPermissionGroups(models)
+}
+
+// DeletePermissionGroup 删除权限组
+func (r *RBACRepository) DeletePermissionGroup(ctx context.Context, id *domain.PermissionGroupID) error {
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		userContext := r.extractUserContext(ctx)
+
+		// 先删除权限组角色关联
+		if r.tracker != nil {
+			result, trackErr := r.tracker.TrackDelete(ctx, "permission_group_roles", "permission_group_id = $1", []interface{}{id.Value()}, userContext)
+			if trackErr != nil {
+				if err := tx.Where("permission_group_id = ?", id.Value()).Delete(&PermissionGroupRoleModel{}).Error; err != nil {
+					return fmt.Errorf("failed to delete permission group roles: %w", err)
+				}
+			} else {
+				fmt.Printf("Permission group roles deleted with audit: %d rows affected\n", result.RowsAffected)
+			}
+		} else {
+			if err := tx.Where("permission_group_id = ?", id.Value()).Delete(&PermissionGroupRoleModel{}).Error; err != nil {
+				return fmt.Errorf("failed to delete permission group roles: %w", err)
+			}
+		}
+
+		// 删除用户权限组关联
+		if r.tracker != nil {
+			result, trackErr := r.tracker.TrackDelete(ctx, "user_permission_groups", "permission_group_id = $1", []interface{}{id.Value()}, userContext)
+			if trackErr != nil {
+				if err := tx.Where("permission_group_id = ?", id.Value()).Delete(&UserPermissionGroupModel{}).Error; err != nil {
+					return fmt.Errorf("failed to delete user permission groups: %w", err)
+				}
+			} else {
+				fmt.Printf("User permission groups deleted with audit: %d rows affected\n", result.RowsAffected)
+			}
+		} else {
+			if err := tx.Where("permission_group_id = ?", id.Value()).Delete(&UserPermissionGroupModel{}).Error; err != nil {
+				return fmt.Errorf("failed to delete user permission groups: %w", err)
+			}
+		}
+
+		// 删除权限组
+		if r.tracker != nil {
+			result, trackErr := r.tracker.TrackDelete(ctx, "permission_groups", "id = $1", []interface{}{id.Value()}, userContext)
+			if trackErr != nil {
+				result := tx.Delete(&PermissionGroupModel{}, "id = ?", id.Value())
+				if result.Error != nil {
+					return fmt.Errorf("failed to delete permission group: %w", result.Error)
+				}
+				if result.RowsAffected == 0 {
+					return sharedDomain.NewNotFoundError("permission group")
+				}
+			} else {
+				fmt.Printf("Permission group deleted with audit: %d rows affected\n", result.RowsAffected)
+				if result.RowsAffected == 0 {
+					return sharedDomain.NewNotFoundError("permission group")
+				}
+			}
+		} else {
+			result := tx.Delete(&PermissionGroupModel{}, "id = ?", id.Value())
+			if result.Error != nil {
+				return fmt.Errorf("failed to delete permission group: %w", result.Error)
+			}
+			if result.RowsAffected == 0 {
+				return sharedDomain.NewNotFoundError("permission group")
+			}
+		}
+
+		return nil
+	})
+}
+
+// FindChildPermissionGroups 查找子权限组
+func (r *RBACRepository) FindChildPermissionGroups(ctx context.Context, parentID *domain.PermissionGroupID) ([]*domain.PermissionGroup, error) {
+	var models []PermissionGroupModel
+	err := r.db.WithContext(ctx).Where("parent_id = ?", parentID.Value()).Order("name").Find(&models).Error
+
+	if err != nil {
+		return nil, fmt.Errorf("failed to find child permission groups: %w", err)
+	}
+
+	return r.modelsToPermissionGroups(models)
+}
+
+// FindRootPermissionGroups 查找根权限组
+func (r *RBACRepository) FindRootPermissionGroups(ctx context.Context) ([]*domain.PermissionGroup, error) {
+	var models []PermissionGroupModel
+	err := r.db.WithContext(ctx).Where("parent_id IS NULL").Order("name").Find(&models).Error
+
+	if err != nil {
+		return nil, fmt.Errorf("failed to find root permission groups: %w", err)
+	}
+
+	return r.modelsToPermissionGroups(models)
+}
+
+// FindPermissionGroupHierarchy 查找权限组层级
+func (r *RBACRepository) FindPermissionGroupHierarchy(ctx context.Context, id *domain.PermissionGroupID) ([]*domain.PermissionGroup, error) {
+	var hierarchy []*domain.PermissionGroup
+	currentID := id
+
+	for currentID != nil {
+		group, err := r.FindPermissionGroupByID(ctx, currentID)
+		if err != nil {
+			return nil, fmt.Errorf("failed to find permission group in hierarchy: %w", err)
+		}
+
+		hierarchy = append([]*domain.PermissionGroup{group}, hierarchy...)
+		currentID = group.ParentID()
+	}
+
+	return hierarchy, nil
+}
+
+// CheckCircularReference 检查循环引用
+func (r *RBACRepository) CheckCircularReference(ctx context.Context, id *domain.PermissionGroupID, parentID *domain.PermissionGroupID) (bool, error) {
+	if parentID == nil {
+		return false, nil
+	}
+
+	if id.Equals(parentID) {
+		return true, nil
+	}
+
+	// 递归检查父级链
+	currentID := parentID
+	visited := make(map[string]bool)
+
+	for currentID != nil {
+		if visited[currentID.Value()] {
+			return true, nil // 检测到循环
+		}
+
+		if currentID.Equals(id) {
+			return true, nil // 检测到循环引用
+		}
+
+		visited[currentID.Value()] = true
+
+		var model PermissionGroupModel
+		err := r.db.WithContext(ctx).Where("id = ?", currentID.Value()).First(&model).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			break
+		}
+		if err != nil {
+			return false, fmt.Errorf("failed to check parent permission group: %w", err)
+		}
+
+		if model.ParentID == nil {
+			break
+		}
+
+		parentGroupID, err := domain.NewPermissionGroupIDFromString(*model.ParentID)
+		if err != nil {
+			return false, fmt.Errorf("invalid parent ID: %w", err)
+		}
+
+		currentID = parentGroupID
+	}
+
+	return false, nil
+}
+
+// SavePermissionGroups 批量保存权限组
+func (r *RBACRepository) SavePermissionGroups(ctx context.Context, groups []*domain.PermissionGroup) error {
+	if len(groups) == 0 {
+		return nil
+	}
+
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		for _, group := range groups {
+			if err := r.SavePermissionGroup(ctx, group); err != nil {
+				return fmt.Errorf("failed to save permission group %s: %w", group.PermissionGroupID().Value(), err)
+			}
+		}
+		return nil
+	})
+}
+
+// FindPermissionGroupsByIDs 根据ID列表查找权限组
+func (r *RBACRepository) FindPermissionGroupsByIDs(ctx context.Context, ids []*domain.PermissionGroupID) ([]*domain.PermissionGroup, error) {
+	if len(ids) == 0 {
+		return []*domain.PermissionGroup{}, nil
+	}
+
+	idStrings := make([]string, len(ids))
+	for i, id := range ids {
+		idStrings[i] = id.Value()
+	}
+
+	var models []PermissionGroupModel
+	err := r.db.WithContext(ctx).Where("id IN ?", idStrings).Find(&models).Error
+	if err != nil {
+		return nil, fmt.Errorf("failed to find permission groups by IDs: %w", err)
+	}
+
+	return r.modelsToPermissionGroups(models)
+}
+
+// FindPermissionGroupsByNamePattern 根据名称模式查找权限组
+func (r *RBACRepository) FindPermissionGroupsByNamePattern(ctx context.Context, pattern string) ([]*domain.PermissionGroup, error) {
+	var models []PermissionGroupModel
+	err := r.db.WithContext(ctx).Where("name LIKE ?", "%"+pattern+"%").Order("name").Find(&models).Error
+
+	if err != nil {
+		return nil, fmt.Errorf("failed to find permission groups by name pattern: %w", err)
+	}
+
+	return r.modelsToPermissionGroups(models)
+}
+
+// CountPermissionGroups 统计权限组数量
+func (r *RBACRepository) CountPermissionGroups(ctx context.Context) (int64, error) {
+	var count int64
+	err := r.db.WithContext(ctx).Model(&PermissionGroupModel{}).Count(&count).Error
+	if err != nil {
+		return 0, fmt.Errorf("failed to count permission groups: %w", err)
+	}
+	return count, nil
+}
+
+// CountActivePermissionGroups 统计活跃权限组数量
+func (r *RBACRepository) CountActivePermissionGroups(ctx context.Context) (int64, error) {
+	var count int64
+	err := r.db.WithContext(ctx).Model(&PermissionGroupModel{}).Where("is_active = ?", true).Count(&count).Error
+	if err != nil {
+		return 0, fmt.Errorf("failed to count active permission groups: %w", err)
+	}
+	return count, nil
+}
+
+// IsPermissionGroupInUse 检查权限组是否被使用
+func (r *RBACRepository) IsPermissionGroupInUse(ctx context.Context, groupID *domain.PermissionGroupID) (bool, error) {
+	var count int64
+	err := r.db.WithContext(ctx).Model(&UserPermissionGroupModel{}).Where("permission_group_id = ?", groupID.Value()).Count(&count).Error
+	if err != nil {
+		return false, fmt.Errorf("failed to check permission group usage: %w", err)
+	}
+	return count > 0, nil
+}
+
+// CountUsersWithPermissionGroup 统计拥有权限组的用户数量
+func (r *RBACRepository) CountUsersWithPermissionGroup(ctx context.Context, groupID *domain.PermissionGroupID) (int64, error) {
+	var count int64
+	err := r.db.WithContext(ctx).Model(&UserPermissionGroupModel{}).Where("permission_group_id = ? AND is_active = ?", groupID.Value(), true).Count(&count).Error
+	if err != nil {
+		return 0, fmt.Errorf("failed to count users with permission group: %w", err)
+	}
+	return count, nil
+}
+
+// ============================================================================
+// 用户权限组仓储实现
+// ============================================================================
+
+// SaveUserPermissionGroup 保存用户权限组
+func (r *RBACRepository) SaveUserPermissionGroup(ctx context.Context, userGroup *domain.UserPermissionGroup) error {
+	model := r.userPermissionGroupToModel(userGroup)
+
+	userContext := r.extractUserContext(ctx)
+
+	var existing UserPermissionGroupModel
+	err := r.db.WithContext(ctx).Where("id = ?", model.ID).First(&existing).Error
+
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		if r.tracker != nil {
+			data := map[string]interface{}{
+				"id":                  model.ID,
+				"user_id":             model.UserID,
+				"permission_group_id": model.PermissionGroupID,
+				"assigned_by":         model.AssignedBy,
+				"assigned_at":         model.AssignedAt,
+				"expires_at":          model.ExpiresAt,
+				"is_active":           model.IsActive,
+			}
+
+			result, trackErr := r.tracker.TrackInsert(ctx, "user_permission_groups", data, userContext)
+			if trackErr != nil {
+				if createErr := r.db.WithContext(ctx).Create(model).Error; createErr != nil {
+					return fmt.Errorf("failed to create user permission group: %w", createErr)
+				}
+			} else {
+				fmt.Printf("User permission group created with audit: %d rows affected\n", result.RowsAffected)
+			}
+		} else {
+			if createErr := r.db.WithContext(ctx).Create(model).Error; createErr != nil {
+				return fmt.Errorf("failed to create user permission group: %w", createErr)
+			}
+		}
+	} else if err != nil {
+		return fmt.Errorf("failed to check existing user permission group: %w", err)
+	} else {
+		if r.tracker != nil {
+			updates := map[string]interface{}{
+				"assigned_by": model.AssignedBy,
+				"assigned_at": model.AssignedAt,
+				"expires_at":  model.ExpiresAt,
+				"is_active":   model.IsActive,
+			}
+
+			result, trackErr := r.tracker.TrackUpdate(ctx, "user_permission_groups", updates, "id = $1", []interface{}{model.ID}, userContext)
+			if trackErr != nil {
+				if updateErr := r.db.WithContext(ctx).Model(&existing).Updates(model).Error; updateErr != nil {
+					return fmt.Errorf("failed to update user permission group: %w", updateErr)
+				}
+			} else {
+				fmt.Printf("User permission group updated with audit: %d rows affected\n", result.RowsAffected)
+			}
+		} else {
+			if updateErr := r.db.WithContext(ctx).Model(&existing).Updates(model).Error; updateErr != nil {
+				return fmt.Errorf("failed to update user permission group: %w", updateErr)
+			}
+		}
+	}
+
+	return nil
+}
+
+// FindUserPermissionGroupByID 根据ID查找用户权限组
+func (r *RBACRepository) FindUserPermissionGroupByID(ctx context.Context, id *domain.UserPermissionGroupID) (*domain.UserPermissionGroup, error) {
+	var model UserPermissionGroupModel
+	err := r.db.WithContext(ctx).Where("id = ?", id.Value()).First(&model).Error
+
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, sharedDomain.NewNotFoundError("user permission group")
+	}
+
+	if err != nil {
+		return nil, fmt.Errorf("failed to find user permission group by ID: %w", err)
+	}
+
+	return r.modelToUserPermissionGroup(&model)
+}
+
+// FindUserPermissionGroups 查找用户权限组
+func (r *RBACRepository) FindUserPermissionGroups(ctx context.Context, userID *domain.UserID) ([]*domain.UserPermissionGroup, error) {
+	var models []UserPermissionGroupModel
+	err := r.db.WithContext(ctx).Where("user_id = ?", userID.Value()).Order("assigned_at DESC").Find(&models).Error
+
+	if err != nil {
+		return nil, fmt.Errorf("failed to find user permission groups: %w", err)
+	}
+
+	return r.modelsToUserPermissionGroups(models)
+}
+
+// FindActiveUserPermissionGroups 查找活跃用户权限组
+func (r *RBACRepository) FindActiveUserPermissionGroups(ctx context.Context, userID *domain.UserID) ([]*domain.UserPermissionGroup, error) {
+	var models []UserPermissionGroupModel
+	now := time.Now().UnixMilli()
+
+	err := r.db.WithContext(ctx).
+		Where("user_id = ? AND is_active = ? AND (expires_at IS NULL OR expires_at > ?)", userID.Value(), true, now).
+		Order("assigned_at DESC").
+		Find(&models).Error
+
+	if err != nil {
+		return nil, fmt.Errorf("failed to find active user permission groups: %w", err)
+	}
+
+	return r.modelsToUserPermissionGroups(models)
+}
+
+// FindPermissionGroupUsers 查找权限组用户
+func (r *RBACRepository) FindPermissionGroupUsers(ctx context.Context, groupID *domain.PermissionGroupID) ([]*domain.UserPermissionGroup, error) {
+	var models []UserPermissionGroupModel
+	err := r.db.WithContext(ctx).Where("permission_group_id = ?", groupID.Value()).Order("assigned_at DESC").Find(&models).Error
+
+	if err != nil {
+		return nil, fmt.Errorf("failed to find permission group users: %w", err)
+	}
+
+	return r.modelsToUserPermissionGroups(models)
+}
+
+// DeleteUserPermissionGroup 删除用户权限组
+func (r *RBACRepository) DeleteUserPermissionGroup(ctx context.Context, id *domain.UserPermissionGroupID) error {
+	userContext := r.extractUserContext(ctx)
+
+	if r.tracker != nil {
+		result, trackErr := r.tracker.TrackDelete(ctx, "user_permission_groups", "id = $1", []interface{}{id.Value()}, userContext)
+		if trackErr != nil {
+			result := r.db.WithContext(ctx).Delete(&UserPermissionGroupModel{}, "id = ?", id.Value())
+			if result.Error != nil {
+				return fmt.Errorf("failed to delete user permission group: %w", result.Error)
+			}
+			if result.RowsAffected == 0 {
+				return sharedDomain.NewNotFoundError("user permission group")
+			}
+		} else {
+			fmt.Printf("User permission group deleted with audit: %d rows affected\n", result.RowsAffected)
+			if result.RowsAffected == 0 {
+				return sharedDomain.NewNotFoundError("user permission group")
+			}
+		}
+	} else {
+		result := r.db.WithContext(ctx).Delete(&UserPermissionGroupModel{}, "id = ?", id.Value())
+		if result.Error != nil {
+			return fmt.Errorf("failed to delete user permission group: %w", result.Error)
+		}
+		if result.RowsAffected == 0 {
+			return sharedDomain.NewNotFoundError("user permission group")
+		}
+	}
+
+	return nil
+}
+
+// FindUserPermissionGroupByUserAndGroup 根据用户和权限组查找
+func (r *RBACRepository) FindUserPermissionGroupByUserAndGroup(ctx context.Context, userID *domain.UserID, groupID *domain.PermissionGroupID) (*domain.UserPermissionGroup, error) {
+	var model UserPermissionGroupModel
+	err := r.db.WithContext(ctx).Where("user_id = ? AND permission_group_id = ?", userID.Value(), groupID.Value()).First(&model).Error
+
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, sharedDomain.NewNotFoundError("user permission group")
+	}
+
+	if err != nil {
+		return nil, fmt.Errorf("failed to find user permission group by user and group: %w", err)
+	}
+
+	return r.modelToUserPermissionGroup(&model)
+}
+
+// RemoveUserPermissionGroup 移除用户权限组
+func (r *RBACRepository) RemoveUserPermissionGroup(ctx context.Context, userID *domain.UserID, groupID *domain.PermissionGroupID) error {
+	userContext := r.extractUserContext(ctx)
+
+	if r.tracker != nil {
+		result, trackErr := r.tracker.TrackDelete(ctx, "user_permission_groups", "user_id = $1 AND permission_group_id = $2", []interface{}{userID.Value(), groupID.Value()}, userContext)
+		if trackErr != nil {
+			result := r.db.WithContext(ctx).Where("user_id = ? AND permission_group_id = ?", userID.Value(), groupID.Value()).Delete(&UserPermissionGroupModel{})
+			if result.Error != nil {
+				return fmt.Errorf("failed to remove user permission group: %w", result.Error)
+			}
+			if result.RowsAffected == 0 {
+				return sharedDomain.NewNotFoundError("user permission group")
+			}
+		} else {
+			fmt.Printf("User permission group removed with audit: %d rows affected\n", result.RowsAffected)
+			if result.RowsAffected == 0 {
+				return sharedDomain.NewNotFoundError("user permission group")
+			}
+		}
+	} else {
+		result := r.db.WithContext(ctx).Where("user_id = ? AND permission_group_id = ?", userID.Value(), groupID.Value()).Delete(&UserPermissionGroupModel{})
+		if result.Error != nil {
+			return fmt.Errorf("failed to remove user permission group: %w", result.Error)
+		}
+		if result.RowsAffected == 0 {
+			return sharedDomain.NewNotFoundError("user permission group")
+		}
+	}
+
+	return nil
+}
+
+// SaveUserPermissionGroups 批量保存用户权限组
+func (r *RBACRepository) SaveUserPermissionGroups(ctx context.Context, userGroups []*domain.UserPermissionGroup) error {
+	if len(userGroups) == 0 {
+		return nil
+	}
+
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		for _, userGroup := range userGroups {
+			if err := r.SaveUserPermissionGroup(ctx, userGroup); err != nil {
+				return fmt.Errorf("failed to save user permission group %s: %w", userGroup.UserPermissionGroupID().Value(), err)
+			}
+		}
+		return nil
+	})
+}
+
+// FindUserPermissionGroupsByIDs 根据ID列表查找用户权限组
+func (r *RBACRepository) FindUserPermissionGroupsByIDs(ctx context.Context, ids []*domain.UserPermissionGroupID) ([]*domain.UserPermissionGroup, error) {
+	if len(ids) == 0 {
+		return []*domain.UserPermissionGroup{}, nil
+	}
+
+	idStrings := make([]string, len(ids))
+	for i, id := range ids {
+		idStrings[i] = id.Value()
+	}
+
+	var models []UserPermissionGroupModel
+	err := r.db.WithContext(ctx).Where("id IN ?", idStrings).Find(&models).Error
+	if err != nil {
+		return nil, fmt.Errorf("failed to find user permission groups by IDs: %w", err)
+	}
+
+	return r.modelsToUserPermissionGroups(models)
+}
+
+// RemoveUserPermissionGroups 批量移除用户权限组
+func (r *RBACRepository) RemoveUserPermissionGroups(ctx context.Context, userID *domain.UserID, groupIDs []*domain.PermissionGroupID) error {
+	if len(groupIDs) == 0 {
+		return nil
+	}
+
+	groupIDStrings := make([]string, len(groupIDs))
+	for i, id := range groupIDs {
+		groupIDStrings[i] = id.Value()
+	}
+
+	userContext := r.extractUserContext(ctx)
+
+	if r.tracker != nil {
+		result, trackErr := r.tracker.TrackDelete(ctx, "user_permission_groups", "user_id = $1 AND permission_group_id IN ($2)", []interface{}{userID.Value(), groupIDStrings}, userContext)
+		if trackErr != nil {
+			result := r.db.WithContext(ctx).Where("user_id = ? AND permission_group_id IN ?", userID.Value(), groupIDStrings).Delete(&UserPermissionGroupModel{})
+			if result.Error != nil {
+				return fmt.Errorf("failed to remove user permission groups: %w", result.Error)
+			}
+		} else {
+			fmt.Printf("User permission groups removed with audit: %d rows affected\n", result.RowsAffected)
+		}
+	} else {
+		result := r.db.WithContext(ctx).Where("user_id = ? AND permission_group_id IN ?", userID.Value(), groupIDStrings).Delete(&UserPermissionGroupModel{})
+		if result.Error != nil {
+			return fmt.Errorf("failed to remove user permission groups: %w", result.Error)
+		}
+	}
+
+	return nil
+}
+
+// FindExpiredUserPermissionGroups 查找过期用户权限组
+func (r *RBACRepository) FindExpiredUserPermissionGroups(ctx context.Context) ([]*domain.UserPermissionGroup, error) {
+	var models []UserPermissionGroupModel
+	now := time.Now().UnixMilli()
+
+	err := r.db.WithContext(ctx).
+		Where("expires_at IS NOT NULL AND expires_at <= ? AND is_active = ?", now, true).
+		Find(&models).Error
+
+	if err != nil {
+		return nil, fmt.Errorf("failed to find expired user permission groups: %w", err)
+	}
+
+	return r.modelsToUserPermissionGroups(models)
+}
+
+// FindExpiringUserPermissionGroups 查找即将过期用户权限组
+func (r *RBACRepository) FindExpiringUserPermissionGroups(ctx context.Context, within time.Duration) ([]*domain.UserPermissionGroup, error) {
+	var models []UserPermissionGroupModel
+	now := time.Now().UnixMilli()
+	expiryThreshold := time.Now().Add(within).UnixMilli()
+
+	err := r.db.WithContext(ctx).
+		Where("expires_at IS NOT NULL AND expires_at > ? AND expires_at <= ? AND is_active = ?", now, expiryThreshold, true).
+		Find(&models).Error
+
+	if err != nil {
+		return nil, fmt.Errorf("failed to find expiring user permission groups: %w", err)
+	}
+
+	return r.modelsToUserPermissionGroups(models)
+}
+
+// MarkUserPermissionGroupsAsExpired 标记用户权限组为过期
+func (r *RBACRepository) MarkUserPermissionGroupsAsExpired(ctx context.Context, ids []*domain.UserPermissionGroupID) error {
+	if len(ids) == 0 {
+		return nil
+	}
+
+	idStrings := make([]string, len(ids))
+	for i, id := range ids {
+		idStrings[i] = id.Value()
+	}
+
+	userContext := r.extractUserContext(ctx)
+
+	if r.tracker != nil {
+		updates := map[string]interface{}{
+			"is_active": false,
+		}
+
+		result, trackErr := r.tracker.TrackUpdate(ctx, "user_permission_groups", updates, "id IN ($1)", []interface{}{idStrings}, userContext)
+		if trackErr != nil {
+			result := r.db.WithContext(ctx).Model(&UserPermissionGroupModel{}).Where("id IN ?", idStrings).Update("is_active", false)
+			if result.Error != nil {
+				return fmt.Errorf("failed to mark user permission groups as expired: %w", result.Error)
+			}
+		} else {
+			fmt.Printf("User permission groups marked as expired with audit: %d rows affected\n", result.RowsAffected)
+		}
+	} else {
+		result := r.db.WithContext(ctx).Model(&UserPermissionGroupModel{}).Where("id IN ?", idStrings).Update("is_active", false)
+		if result.Error != nil {
+			return fmt.Errorf("failed to mark user permission groups as expired: %w", result.Error)
+		}
+	}
+
+	return nil
+}
+
+// CountUserPermissionGroups 统计用户权限组数量
+func (r *RBACRepository) CountUserPermissionGroups(ctx context.Context, userID *domain.UserID) (int64, error) {
+	var count int64
+	err := r.db.WithContext(ctx).Model(&UserPermissionGroupModel{}).Where("user_id = ?", userID.Value()).Count(&count).Error
+	if err != nil {
+		return 0, fmt.Errorf("failed to count user permission groups: %w", err)
+	}
+	return count, nil
+}
+
+// CountPermissionGroupUsers 统计权限组用户数量
+func (r *RBACRepository) CountPermissionGroupUsers(ctx context.Context, groupID *domain.PermissionGroupID) (int64, error) {
+	var count int64
+	err := r.db.WithContext(ctx).Model(&UserPermissionGroupModel{}).Where("permission_group_id = ?", groupID.Value()).Count(&count).Error
+	if err != nil {
+		return 0, fmt.Errorf("failed to count permission group users: %w", err)
+	}
+	return count, nil
+}
+
+// FindUsersByPermissionGroup 查找权限组的用户
+func (r *RBACRepository) FindUsersByPermissionGroup(ctx context.Context, groupID *domain.PermissionGroupID) ([]*domain.UserID, error) {
+	var userIDs []string
+	err := r.db.WithContext(ctx).
+		Model(&UserPermissionGroupModel{}).
+		Where("permission_group_id = ? AND is_active = ?", groupID.Value(), true).
+		Pluck("user_id", &userIDs).Error
+
+	if err != nil {
+		return nil, fmt.Errorf("failed to find users by permission group: %w", err)
+	}
+
+	result := make([]*domain.UserID, len(userIDs))
+	for i, userID := range userIDs {
+		id, err := domain.NewUserIDFromString(userID)
+		if err != nil {
+			return nil, fmt.Errorf("invalid user ID %s: %w", userID, err)
+		}
+		result[i] = id
+	}
+
+	return result, nil
+}
+
+// FindUserPermissionGroupHistory 查找用户权限组历史
+func (r *RBACRepository) FindUserPermissionGroupHistory(ctx context.Context, userID *domain.UserID) ([]*domain.UserPermissionGroup, error) {
+	var models []UserPermissionGroupModel
+	err := r.db.WithContext(ctx).Where("user_id = ?", userID.Value()).Order("assigned_at DESC").Find(&models).Error
+
+	if err != nil {
+		return nil, fmt.Errorf("failed to find user permission group history: %w", err)
+	}
+
+	return r.modelsToUserPermissionGroups(models)
+}
+
+// ============================================================================
+// 扩展查询服务实现（支持权限组）
+// ============================================================================
+
+// GetUserEffectiveRoles 获取用户有效角色（包括权限组继承的）
+func (r *RBACRepository) GetUserEffectiveRoles(ctx context.Context, userID *domain.UserID) ([]*domain.Role, error) {
+	// 获取直接角色
+	directRoles, err := r.GetUserActiveRoles(ctx, userID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get user direct roles: %w", err)
+	}
+
+	// 获取通过权限组继承的角色
+	inheritedRoles, err := r.GetUserInheritedRoles(ctx, userID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get user inherited roles: %w", err)
+	}
+
+	// 合并角色（去重）
+	roleMap := make(map[string]*domain.Role)
+	for _, role := range directRoles {
+		roleMap[role.RoleID().Value()] = role
+	}
+	for _, role := range inheritedRoles {
+		roleMap[role.RoleID().Value()] = role
+	}
+
+	// 转换为切片
+	result := make([]*domain.Role, 0, len(roleMap))
+	for _, role := range roleMap {
+		result = append(result, role)
+	}
+
+	return result, nil
+}
+
+// GetUserPermissionGroups 获取用户权限组
+func (r *RBACRepository) GetUserPermissionGroups(ctx context.Context, userID *domain.UserID) ([]*domain.PermissionGroup, error) {
+	var groups []PermissionGroupModel
+	err := r.db.WithContext(ctx).
+		Joins("JOIN user_permission_groups ON permission_groups.id = user_permission_groups.permission_group_id").
+		Where("user_permission_groups.user_id = ? AND user_permission_groups.is_active = ? AND (user_permission_groups.expires_at IS NULL OR user_permission_groups.expires_at > ?)",
+			userID.Value(), true, time.Now().UnixMilli()).
+		Find(&groups).Error
+
+	if err != nil {
+		return nil, fmt.Errorf("failed to get user permission groups: %w", err)
+	}
+
+	return r.modelsToPermissionGroups(groups)
+}
+
+// GetPermissionGroupRoles 获取权限组角色
+func (r *RBACRepository) GetPermissionGroupRoles(ctx context.Context, groupID *domain.PermissionGroupID) ([]*domain.Role, error) {
+	var roles []RoleModel
+	err := r.db.WithContext(ctx).
+		Joins("JOIN permission_group_roles ON roles.id = permission_group_roles.role_id").
+		Where("permission_group_roles.permission_group_id = ?", groupID.Value()).
+		Find(&roles).Error
+
+	if err != nil {
+		return nil, fmt.Errorf("failed to get permission group roles: %w", err)
+	}
+
+	return r.modelsToRoles(roles)
+}
+
+// GetUserEffectivePermissions 获取用户有效权限（包括权限组继承的）
+func (r *RBACRepository) GetUserEffectivePermissions(ctx context.Context, userID *domain.UserID) ([]*domain.Permission, error) {
+	// 获取直接权限（通过直接角色）
+	directPermissions, err := r.FindUserPermissions(ctx, userID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get user direct permissions: %w", err)
+	}
+
+	// 获取通过权限组继承的权限
+	var inheritedPermissions []PermissionModel
+	err = r.db.WithContext(ctx).
+		Joins("JOIN role_permissions ON permissions.id = role_permissions.permission_id").
+		Joins("JOIN permission_group_roles ON role_permissions.role_id = permission_group_roles.role_id").
+		Joins("JOIN user_permission_groups ON permission_group_roles.permission_group_id = user_permission_groups.permission_group_id").
+		Where("user_permission_groups.user_id = ? AND user_permission_groups.is_active = ? AND (user_permission_groups.expires_at IS NULL OR user_permission_groups.expires_at > ?)",
+			userID.Value(), true, time.Now().UnixMilli()).
+		Distinct().
+		Find(&inheritedPermissions).Error
+
+	if err != nil {
+		return nil, fmt.Errorf("failed to get user inherited permissions: %w", err)
+	}
+
+	inheritedPerms, err := r.modelsToPermissions(inheritedPermissions)
+	if err != nil {
+		return nil, fmt.Errorf("failed to convert inherited permissions: %w", err)
+	}
+
+	// 合并权限（去重）
+	permissionMap := make(map[string]*domain.Permission)
+	for _, perm := range directPermissions {
+		permissionMap[perm.PermissionID().Value()] = perm
+	}
+	for _, perm := range inheritedPerms {
+		permissionMap[perm.PermissionID().Value()] = perm
+	}
+
+	// 转换为切片
+	result := make([]*domain.Permission, 0, len(permissionMap))
+	for _, perm := range permissionMap {
+		result = append(result, perm)
+	}
+
+	return result, nil
+}
+
+// GetUserInheritedRoles 获取用户通过权限组继承的角色
+func (r *RBACRepository) GetUserInheritedRoles(ctx context.Context, userID *domain.UserID) ([]*domain.Role, error) {
+	var roles []RoleModel
+	err := r.db.WithContext(ctx).
+		Joins("JOIN permission_group_roles ON roles.id = permission_group_roles.role_id").
+		Joins("JOIN user_permission_groups ON permission_group_roles.permission_group_id = user_permission_groups.permission_group_id").
+		Where("user_permission_groups.user_id = ? AND user_permission_groups.is_active = ? AND (user_permission_groups.expires_at IS NULL OR user_permission_groups.expires_at > ?)",
+			userID.Value(), true, time.Now().UnixMilli()).
+		Distinct().
+		Find(&roles).Error
+
+	if err != nil {
+		return nil, fmt.Errorf("failed to get user inherited roles: %w", err)
+	}
+
+	return r.modelsToRoles(roles)
+}
+
+// GetUserActiveRoles 获取用户活跃角色
+func (r *RBACRepository) GetUserActiveRoles(ctx context.Context, userID *domain.UserID) ([]*domain.Role, error) {
+	var roles []RoleModel
+	now := time.Now().UnixMilli()
+
+	err := r.db.WithContext(ctx).
+		Joins("JOIN user_roles ON roles.id = user_roles.role_id").
+		Where("user_roles.user_id = ? AND roles.is_active = ? AND (user_roles.expires_at IS NULL OR user_roles.expires_at > ?)",
+			userID.Value(), true, now).
+		Find(&roles).Error
+
+	if err != nil {
+		return nil, fmt.Errorf("failed to get user active roles: %w", err)
+	}
+
+	return r.modelsToRoles(roles)
+}
+
+// GetUserDirectRoles 获取用户直接分配的角色
+func (r *RBACRepository) GetUserDirectRoles(ctx context.Context, userID *domain.UserID) ([]*domain.Role, error) {
+	return r.GetUserActiveRoles(ctx, userID)
+}
+
+// SearchPermissionGroups 搜索权限组
+func (r *RBACRepository) SearchPermissionGroups(ctx context.Context, query string, limit, offset int) ([]*domain.PermissionGroup, int64, error) {
+	var models []PermissionGroupModel
+	var total int64
+
+	// 计算总数
+	countQuery := r.db.WithContext(ctx).Model(&PermissionGroupModel{})
+	if query != "" {
+		countQuery = countQuery.Where("name LIKE ? OR description LIKE ?", "%"+query+"%", "%"+query+"%")
+	}
+	if err := countQuery.Count(&total).Error; err != nil {
+		return nil, 0, fmt.Errorf("failed to count permission groups: %w", err)
+	}
+
+	// 获取数据
+	dataQuery := r.db.WithContext(ctx).Order("name")
+	if query != "" {
+		dataQuery = dataQuery.Where("name LIKE ? OR description LIKE ?", "%"+query+"%", "%"+query+"%")
+	}
+	if limit > 0 {
+		dataQuery = dataQuery.Limit(limit)
+	}
+	if offset > 0 {
+		dataQuery = dataQuery.Offset(offset)
+	}
+
+	if err := dataQuery.Find(&models).Error; err != nil {
+		return nil, 0, fmt.Errorf("failed to search permission groups: %w", err)
+	}
+
+	groups, err := r.modelsToPermissionGroups(models)
+	if err != nil {
+		return nil, 0, fmt.Errorf("failed to convert permission groups: %w", err)
+	}
+
+	return groups, total, nil
+}
+
+// ============================================================================
+// 权限组模型转换方法
+// ============================================================================
+
+// permissionGroupToModel 将权限组领域对象转换为数据模型
+func (r *RBACRepository) permissionGroupToModel(group *domain.PermissionGroup) *PermissionGroupModel {
+	model := &PermissionGroupModel{
+		ID:          group.PermissionGroupID().Value(),
+		Name:        group.Name(),
+		Description: group.Description(),
+		IsActive:    group.IsActive(),
+		CreatedAt:   group.CreatedAt().UnixMilli(),
+		UpdatedAt:   group.UpdatedAt().UnixMilli(),
+		Version:     group.Version(),
+	}
+
+	if group.ParentID() != nil {
+		parentID := group.ParentID().Value()
+		model.ParentID = &parentID
+	}
+
+	return model
+}
+
+// modelToPermissionGroup 将数据模型转换为权限组领域对象
+func (r *RBACRepository) modelToPermissionGroup(model *PermissionGroupModel) (*domain.PermissionGroup, error) {
+	// 获取权限组的角色
+	var roleModels []PermissionGroupRoleModel
+	err := r.db.Where("permission_group_id = ?", model.ID).Find(&roleModels).Error
+	if err != nil {
+		return nil, fmt.Errorf("failed to find permission group roles: %w", err)
+	}
+
+	roleIDs := make([]string, len(roleModels))
+	for i, roleModel := range roleModels {
+		roleIDs[i] = roleModel.RoleID
+	}
+
+	return domain.NewPermissionGroupFromRepository(
+		model.ID,
+		model.Name,
+		model.Description,
+		model.ParentID,
+		roleIDs,
+		model.IsActive,
+		time.UnixMilli(model.CreatedAt),
+		time.UnixMilli(model.UpdatedAt),
+	)
+}
+
+// modelsToPermissionGroups 批量转换权限组模型
+func (r *RBACRepository) modelsToPermissionGroups(models []PermissionGroupModel) ([]*domain.PermissionGroup, error) {
+	groups := make([]*domain.PermissionGroup, len(models))
+	for i, model := range models {
+		group, err := r.modelToPermissionGroup(&model)
+		if err != nil {
+			return nil, fmt.Errorf("failed to convert permission group model %s: %w", model.ID, err)
+		}
+		groups[i] = group
+	}
+	return groups, nil
+}
+
+// userPermissionGroupToModel 将用户权限组领域对象转换为数据模型
+func (r *RBACRepository) userPermissionGroupToModel(userGroup *domain.UserPermissionGroup) *UserPermissionGroupModel {
+	model := &UserPermissionGroupModel{
+		ID:                userGroup.UserPermissionGroupID().Value(),
+		UserID:            userGroup.UserID().Value(),
+		PermissionGroupID: userGroup.PermissionGroupID().Value(),
+		AssignedBy:        userGroup.AssignedBy().Value(),
+		AssignedAt:        userGroup.AssignedAt().UnixMilli(),
+		IsActive:          userGroup.IsActive(),
+	}
+
+	if userGroup.ExpiresAt() != nil {
+		expiresAt := userGroup.ExpiresAt().UnixMilli()
+		model.ExpiresAt = &expiresAt
+	}
+
+	return model
+}
+
+// modelToUserPermissionGroup 将数据模型转换为用户权限组领域对象
+func (r *RBACRepository) modelToUserPermissionGroup(model *UserPermissionGroupModel) (*domain.UserPermissionGroup, error) {
+	var expiresAt *time.Time
+	if model.ExpiresAt != nil {
+		expiry := time.UnixMilli(*model.ExpiresAt)
+		expiresAt = &expiry
+	}
+
+	return domain.NewUserPermissionGroupFromRepository(
+		model.ID,
+		model.UserID,
+		model.PermissionGroupID,
+		model.AssignedBy,
+		time.UnixMilli(model.AssignedAt),
+		expiresAt,
+		model.IsActive,
+	)
+}
+
+// modelsToUserPermissionGroups 批量转换用户权限组模型
+func (r *RBACRepository) modelsToUserPermissionGroups(models []UserPermissionGroupModel) ([]*domain.UserPermissionGroup, error) {
+	userGroups := make([]*domain.UserPermissionGroup, len(models))
+	for i, model := range models {
+		userGroup, err := r.modelToUserPermissionGroup(&model)
+		if err != nil {
+			return nil, fmt.Errorf("failed to convert user permission group model %s: %w", model.ID, err)
+		}
+		userGroups[i] = userGroup
+	}
+	return userGroups, nil
+}

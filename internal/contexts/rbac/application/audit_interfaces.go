@@ -71,6 +71,14 @@ type AuditLogger interface {
 	LogPermissionAssignment(ctx context.Context, roleID, permissionID, assignedBy, reason string)
 	LogPermissionRemoval(ctx context.Context, roleID, permissionID, removedBy, reason string)
 
+	// 权限组管理日志
+	LogPermissionGroupCreation(ctx context.Context, groupID, createdBy, reason string)
+	LogPermissionGroupUpdate(ctx context.Context, groupID, updatedBy, reason string)
+	LogPermissionGroupDeletion(ctx context.Context, groupID, deletedBy, reason string)
+	LogUserPermissionGroupAssignment(ctx context.Context, userID, groupID, assignedBy, reason string)
+	LogUserPermissionGroupRemoval(ctx context.Context, userID, groupID, removedBy, reason string)
+	LogBatchUserPermissionGroupAssignment(ctx context.Context, userIDs []string, groupID, assignedBy, reason string)
+
 	// 系统操作日志
 	LogCacheOperation(ctx context.Context, operation, key string, success bool, reason string)
 	LogSecurityEvent(ctx context.Context, eventType, userID, description string, severity string)

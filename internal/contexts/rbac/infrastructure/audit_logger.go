@@ -332,3 +332,139 @@ func GetContextValue(ctx context.Context, key string) string {
 	}
 	return ""
 }
+
+// LogPermissionGroupCreation 记录权限组创建日志
+func (a *AuditLogger) LogPermissionGroupCreation(ctx context.Context, groupID, createdBy, reason string) {
+	entry := AuditLogEntry{
+		Timestamp: time.Now(),
+		EventType: "permission_group_creation",
+		Result:    true,
+		Reason:    reason,
+		Context: map[string]interface{}{
+			"permission_group_id": groupID,
+			"created_by":          createdBy,
+		},
+	}
+
+	// 合并上下文信息
+	contextInfo := a.extractContextInfo(ctx)
+	for k, v := range contextInfo {
+		entry.Context[k] = v
+	}
+
+	a.logEntry(entry)
+}
+
+// LogPermissionGroupUpdate 记录权限组更新日志
+func (a *AuditLogger) LogPermissionGroupUpdate(ctx context.Context, groupID, updatedBy, reason string) {
+	entry := AuditLogEntry{
+		Timestamp: time.Now(),
+		EventType: "permission_group_update",
+		Result:    true,
+		Reason:    reason,
+		Context: map[string]interface{}{
+			"permission_group_id": groupID,
+			"updated_by":          updatedBy,
+		},
+	}
+
+	// 合并上下文信息
+	contextInfo := a.extractContextInfo(ctx)
+	for k, v := range contextInfo {
+		entry.Context[k] = v
+	}
+
+	a.logEntry(entry)
+}
+
+// LogPermissionGroupDeletion 记录权限组删除日志
+func (a *AuditLogger) LogPermissionGroupDeletion(ctx context.Context, groupID, deletedBy, reason string) {
+	entry := AuditLogEntry{
+		Timestamp: time.Now(),
+		EventType: "permission_group_deletion",
+		Result:    true,
+		Reason:    reason,
+		Context: map[string]interface{}{
+			"permission_group_id": groupID,
+			"deleted_by":          deletedBy,
+		},
+	}
+
+	// 合并上下文信息
+	contextInfo := a.extractContextInfo(ctx)
+	for k, v := range contextInfo {
+		entry.Context[k] = v
+	}
+
+	a.logEntry(entry)
+}
+
+// LogUserPermissionGroupAssignment 记录用户权限组分配日志
+func (a *AuditLogger) LogUserPermissionGroupAssignment(ctx context.Context, userID, groupID, assignedBy, reason string) {
+	entry := AuditLogEntry{
+		Timestamp: time.Now(),
+		EventType: "user_permission_group_assignment",
+		UserID:    userID,
+		Result:    true,
+		Reason:    reason,
+		Context: map[string]interface{}{
+			"permission_group_id": groupID,
+			"assigned_by":         assignedBy,
+		},
+	}
+
+	// 合并上下文信息
+	contextInfo := a.extractContextInfo(ctx)
+	for k, v := range contextInfo {
+		entry.Context[k] = v
+	}
+
+	a.logEntry(entry)
+}
+
+// LogUserPermissionGroupRemoval 记录用户权限组移除日志
+func (a *AuditLogger) LogUserPermissionGroupRemoval(ctx context.Context, userID, groupID, removedBy, reason string) {
+	entry := AuditLogEntry{
+		Timestamp: time.Now(),
+		EventType: "user_permission_group_removal",
+		UserID:    userID,
+		Result:    true,
+		Reason:    reason,
+		Context: map[string]interface{}{
+			"permission_group_id": groupID,
+			"removed_by":          removedBy,
+		},
+	}
+
+	// 合并上下文信息
+	contextInfo := a.extractContextInfo(ctx)
+	for k, v := range contextInfo {
+		entry.Context[k] = v
+	}
+
+	a.logEntry(entry)
+}
+
+// LogBatchUserPermissionGroupAssignment 记录批量用户权限组分配日志
+func (a *AuditLogger) LogBatchUserPermissionGroupAssignment(ctx context.Context, userIDs []string, groupID, assignedBy, reason string) {
+	entry := AuditLogEntry{
+		Timestamp: time.Now(),
+		EventType: "batch_user_permission_group_assignment",
+		Result:    true,
+		Reason:    reason,
+		Context: map[string]interface{}{
+			"permission_group_id": groupID,
+			"assigned_by":         assignedBy,
+			"user_ids":            userIDs,
+			"user_count":          len(userIDs),
+		},
+	}
+
+	// 合并上下文信息
+	contextInfo := a.extractContextInfo(ctx)
+	for k, v := range contextInfo {
+		entry.Context[k] = v
+	}
+
+	a.logEntry(entry)
+}
