@@ -32,6 +32,52 @@ type DatabaseConfig struct {
 	Username string `yaml:"username" env:"USERNAME"`
 	Password string `yaml:"password" env:"PASSWORD"`
 	SSLMode  string `yaml:"ssl_mode" env:"SSL_MODE" default:"disable"`
+
+	// PostgreSQL 18 特性配置
+	PostgreSQL18 *PostgreSQL18Config `yaml:"postgresql18" env:"POSTGRESQL18"`
+}
+
+// PostgreSQL18Config PostgreSQL 18 特性配置
+type PostgreSQL18Config struct {
+	// 异步I/O配置
+	AsyncIO AsyncIOConfig `yaml:"async_io" env:"ASYNC_IO"`
+
+	// 特性开关
+	FeatureFlags PostgreSQL18FeatureFlags `yaml:"feature_flags" env:"FEATURE_FLAGS"`
+}
+
+// AsyncIOConfig 异步I/O配置
+type AsyncIOConfig struct {
+	// 启用异步I/O
+	Enabled bool `yaml:"enabled" env:"ENABLED" default:"true"`
+
+	// I/O方法: "worker", "io_uring", "sync"
+	IOMethod string `yaml:"io_method" env:"IO_METHOD" default:"worker"`
+
+	// 并发I/O请求数
+	ConcurrentRequests int `yaml:"concurrent_requests" env:"CONCURRENT_REQUESTS" default:"8"`
+
+	// 异步I/O缓冲区大小
+	BufferSize int `yaml:"buffer_size" env:"BUFFER_SIZE" default:"8192"`
+
+	// 超时配置
+	IOTimeout time.Duration `yaml:"io_timeout" env:"IO_TIMEOUT" default:"30s"`
+
+	// 优化配置
+	OptimizeSequentialScans  bool `yaml:"optimize_sequential_scans" env:"OPTIMIZE_SEQUENTIAL_SCANS" default:"true"`
+	OptimizeBitmapHeapScans  bool `yaml:"optimize_bitmap_heap_scans" env:"OPTIMIZE_BITMAP_HEAP_SCANS" default:"true"`
+	OptimizeVacuumOperations bool `yaml:"optimize_vacuum_operations" env:"OPTIMIZE_VACUUM_OPERATIONS" default:"true"`
+}
+
+// PostgreSQL18FeatureFlags PostgreSQL 18 特性开关
+type PostgreSQL18FeatureFlags struct {
+	EnableAsyncIO            bool `yaml:"enable_async_io" env:"ENABLE_ASYNC_IO" default:"true"`
+	EnableSkipScan           bool `yaml:"enable_skip_scan" env:"ENABLE_SKIP_SCAN" default:"true"`
+	EnableVirtualColumns     bool `yaml:"enable_virtual_columns" env:"ENABLE_VIRTUAL_COLUMNS" default:"true"`
+	EnableUUIDv7             bool `yaml:"enable_uuidv7" env:"ENABLE_UUIDV7" default:"true"`
+	EnableReturningOldNew    bool `yaml:"enable_returning_old_new" env:"ENABLE_RETURNING_OLD_NEW" default:"true"`
+	EnableEnhancedMonitoring bool `yaml:"enable_enhanced_monitoring" env:"ENABLE_ENHANCED_MONITORING" default:"true"`
+	EnableSecurityFeatures   bool `yaml:"enable_security_features" env:"ENABLE_SECURITY_FEATURES" default:"true"`
 }
 
 // LoggerConfig 日志配置

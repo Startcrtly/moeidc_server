@@ -75,6 +75,10 @@ type Monitor interface {
 	GetMetrics() MetricsCollector
 	RecordMetric(name string, value float64, labels map[string]string)
 
+	// PostgreSQL 18 增强监控
+	GetPostgreSQL18Metrics(ctx context.Context) (*PostgreSQL18Metrics, error)
+	CollectPostgreSQL18Metrics(ctx context.Context) error
+
 	// Start 启动和停止
 	Start() error
 	Stop() error

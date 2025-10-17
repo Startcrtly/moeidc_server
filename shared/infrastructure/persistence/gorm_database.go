@@ -1,8 +1,9 @@
 package persistence
 
 import (
+	"context"
+	"database/sql"
 	"fmt"
-	"log"
 	"time"
 
 	"gorm.io/driver/postgres"
@@ -22,11 +23,19 @@ type DatabaseConfig struct {
 	MaxOpenConns    int           `yaml:"max_open_conns" json:"max_open_conns"`
 	MaxIdleConns    int           `yaml:"max_idle_conns" json:"max_idle_conns"`
 	ConnMaxLifetime time.Duration `yaml:"conn_max_lifetime" json:"conn_max_lifetime"`
+
+	// PostgreSQL 18 特性配置
+	PostgreSQL18 *PostgreSQL18Config `yaml:"postgresql18" json:"postgresql18"`
 }
 
 // GormDatabase GORM数据库包装器
 type GormDatabase struct {
 	db *gorm.DB
+}
+
+// GormTransaction GORM事务包装器
+type GormTransaction struct {
+	tx *gorm.DB
 }
 
 // NewGormDatabase 创建新的数据库连接
@@ -72,6 +81,17 @@ func NewGormDatabase(cfg DatabaseConfig) (*GormDatabase, error) {
 	return &GormDatabase{db: db}, nil
 }
 
+// NewEnhancedGormDatabaseFromConfig 从配置创建增强的GORM数据库连接
+func NewEnhancedGormDatabaseFromConfig(cfg DatabaseConfig) (*EnhancedGormDatabase, error) {
+	// 如果没有PostgreSQL 18配置，使用默认配置
+	pg18Config := cfg.PostgreSQL18
+	if pg18Config == nil {
+		pg18Config = GetDefaultPostgreSQL18Config()
+	}
+
+	return NewEnhancedGormDatabase(cfg, pg18Config)
+}
+
 // DB 获取GORM数据库实例
 func (d *GormDatabase) DB() *gorm.DB {
 	return d.db
@@ -86,21 +106,127 @@ func (d *GormDatabase) Close() error {
 	return sqlDB.Close()
 }
 
-// Ping 测试数据库连接
-func (d *GormDatabase) Ping() error {
+// Connect 连接数据库
+func (d *GormDatabase) Connect(ctx context.Context) error {
 	sqlDB, err := d.db.DB()
 	if err != nil {
 		return err
 	}
-	return sqlDB.Ping()
+	return sqlDB.PingContext(ctx)
+}
+
+// Ping 测试数据库连接
+func (d *GormDatabase) Ping(ctx context.Context) error {
+	sqlDB, err := d.db.DB()
+	if err != nil {
+		return err
+	}
+	return sqlDB.PingContext(ctx)
+}
+
+// IsConnected 检查是否已连接
+func (d *GormDatabase) IsConnected() bool {
+	sqlDB, err := d.db.DB()
+	if err != nil {
+		return false
+	}
+	return sqlDB.Ping() == nil
+}
+
+// BeginTx 开始事务
+func (d *GormDatabase) BeginTx(ctx context.Context) (Transaction, error) {
+	tx := d.db.WithContext(ctx).Begin()
+	if tx.Error != nil {
+		return nil, tx.Error
+	}
+	return &GormTransaction{tx: tx}, nil
+}
+
+// WithTransaction 在事务中执行函数
+func (d *GormDatabase) WithTransaction(ctx context.Context, fn func(tx Transaction) error) error {
+	tx, err := d.BeginTx(ctx)
+	if err != nil {
+		return err
+	}
+
+	defer func() {
+		if r := recover(); r != nil {
+			tx.Rollback()
+			panic(r)
+		}
+	}()
+
+	if err := fn(tx); err != nil {
+		tx.Rollback()
+		return err
+	}
+
+	return tx.Commit()
+}
+
+// Exec 执行SQL语句
+func (d *GormDatabase) Exec(ctx context.Context, query string, args ...any) (sql.Result, error) {
+	sqlDB, err := d.db.DB()
+	if err != nil {
+		return nil, err
+	}
+	return sqlDB.ExecContext(ctx, query, args...)
+}
+
+// Query 执行查询
+func (d *GormDatabase) Query(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+	sqlDB, err := d.db.DB()
+	if err != nil {
+		return nil, err
+	}
+	return sqlDB.QueryContext(ctx, query, args...)
+}
+
+// QueryRow 执行单行查询
+func (d *GormDatabase) QueryRow(ctx context.Context, query string, args ...any) *sql.Row {
+	sqlDB, _ := d.db.DB()
+	return sqlDB.QueryRowContext(ctx, query, args...)
 }
 
 // Stats 获取连接池统计信息
-func (d *GormDatabase) Stats() interface{} {
+func (d *GormDatabase) Stats() sql.DBStats {
 	sqlDB, err := d.db.DB()
 	if err != nil {
-		log.Printf("Failed to get sql.DB: %v", err)
-		return nil
+		return sql.DBStats{}
 	}
 	return sqlDB.Stats()
+}
+
+// Commit 提交事务
+func (t *GormTransaction) Commit() error {
+	return t.tx.Commit().Error
+}
+
+// Rollback 回滚事务
+func (t *GormTransaction) Rollback() error {
+	return t.tx.Rollback().Error
+}
+
+// Exec 在事务中执行SQL语句
+func (t *GormTransaction) Exec(ctx context.Context, query string, args ...any) (sql.Result, error) {
+	sqlDB, err := t.tx.DB()
+	if err != nil {
+		return nil, err
+	}
+	return sqlDB.ExecContext(ctx, query, args...)
+}
+
+// Query 在事务中执行查询
+func (t *GormTransaction) Query(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+	sqlDB, err := t.tx.DB()
+	if err != nil {
+		return nil, err
+	}
+	return sqlDB.QueryContext(ctx, query, args...)
+}
+
+// QueryRow 在事务中执行单行查询
+func (t *GormTransaction) QueryRow(ctx context.Context, query string, args ...any) *sql.Row {
+	sqlDB, _ := t.tx.DB()
+	return sqlDB.QueryRowContext(ctx, query, args...)
 }

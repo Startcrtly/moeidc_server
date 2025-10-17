@@ -21,6 +21,36 @@ database:
   conn_max_idle_time: "10m"
   log_level: "warn"
   slow_threshold: "200ms"
+  
+  # PostgreSQL 18 异步I/O和增强特性配置
+  postgresql18:
+    # 异步I/O配置
+    async_io:
+      enabled: true
+      io_method: "worker"  # worker, io_uring, sync
+      concurrent_requests: 8
+      buffer_size: 8192
+      io_timeout: "30s"
+      optimize_sequential_scans: true
+      optimize_bitmap_heap_scans: true
+      optimize_vacuum_operations: true
+    
+    # 特性开关
+    feature_flags:
+      enable_async_io: true
+      enable_skip_scan: true
+      enable_virtual_columns: true
+      enable_uuidv7: true
+      enable_returning_old_new: true
+      enable_enhanced_monitoring: true
+      enable_security_features: true
+    
+    # 版本兼容性
+    version_compatibility:
+      min_version: "14.0"
+      target_version: "18.0"
+      enable_graceful_degradation: true
+      check_version_on_startup: true
 
 cache:
   host: "localhost"
