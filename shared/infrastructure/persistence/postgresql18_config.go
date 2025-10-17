@@ -11,6 +11,15 @@ type PostgreSQL18Config struct {
 
 	// 特性开关
 	FeatureFlags PostgreSQL18FeatureFlags `yaml:"feature_flags" json:"feature_flags"`
+
+	// 版本兼容性配置
+	VersionCompatibility VersionCompatibilityConfig `yaml:"version_compatibility" json:"version_compatibility"`
+
+	// 页面校验和配置
+	PageChecksums PageChecksumsConfig `yaml:"page_checksums" json:"page_checksums"`
+
+	// 升级兼容性配置
+	UpgradeCompatibility UpgradeCompatibilityConfig `yaml:"upgrade_compatibility" json:"upgrade_compatibility"`
 }
 
 // AsyncIOConfig 异步I/O配置
@@ -45,6 +54,30 @@ type PostgreSQL18FeatureFlags struct {
 	EnableReturningOldNew    bool `yaml:"enable_returning_old_new" json:"enable_returning_old_new" default:"true"`
 	EnableEnhancedMonitoring bool `yaml:"enable_enhanced_monitoring" json:"enable_enhanced_monitoring" default:"true"`
 	EnableSecurityFeatures   bool `yaml:"enable_security_features" json:"enable_security_features" default:"true"`
+	EnablePageChecksums      bool `yaml:"enable_page_checksums" json:"enable_page_checksums" default:"true"`
+	EnableParallelIndexBuild bool `yaml:"enable_parallel_index_build" json:"enable_parallel_index_build" default:"true"`
+	EnableOAuthAuth          bool `yaml:"enable_oauth_auth" json:"enable_oauth_auth" default:"false"`
+	EnableTLS13              bool `yaml:"enable_tls13" json:"enable_tls13" default:"true"`
+}
+
+// PageChecksumsConfig 页面校验和配置
+type PageChecksumsConfig struct {
+	Enabled                bool `yaml:"enabled" json:"enabled" default:"true"`
+	VerifyOnRead           bool `yaml:"verify_on_read" json:"verify_on_read" default:"true"`
+	LogCorruption          bool `yaml:"log_corruption" json:"log_corruption" default:"true"`
+	IgnoreChecksumsFailure bool `yaml:"ignore_checksums_failure" json:"ignore_checksums_failure" default:"false"`
+}
+
+// UpgradeCompatibilityConfig 升级兼容性配置
+type UpgradeCompatibilityConfig struct {
+	PreserveStatistics    bool          `yaml:"preserve_statistics" json:"preserve_statistics" default:"true"`
+	EnableParallelUpgrade bool          `yaml:"enable_parallel_upgrade" json:"enable_parallel_upgrade" default:"true"`
+	ParallelJobs          int           `yaml:"parallel_jobs" json:"parallel_jobs" default:"4"`
+	EnableDirectorySwap   bool          `yaml:"enable_directory_swap" json:"enable_directory_swap" default:"true"`
+	UpgradeTimeout        time.Duration `yaml:"upgrade_timeout" json:"upgrade_timeout" default:"30m"`
+	ValidateUpgradePath   bool          `yaml:"validate_upgrade_path" json:"validate_upgrade_path" default:"true"`
+	BackupBeforeUpgrade   bool          `yaml:"backup_before_upgrade" json:"backup_before_upgrade" default:"true"`
+	ProactivePageFreezing bool          `yaml:"proactive_page_freezing" json:"proactive_page_freezing" default:"true"`
 }
 
 // IOMethodStatus I/O方法状态
@@ -78,6 +111,32 @@ func GetDefaultPostgreSQL18Config() *PostgreSQL18Config {
 			EnableReturningOldNew:    true,
 			EnableEnhancedMonitoring: true,
 			EnableSecurityFeatures:   true,
+			EnablePageChecksums:      true,
+			EnableParallelIndexBuild: true,
+			EnableOAuthAuth:          false,
+			EnableTLS13:              true,
+		},
+		VersionCompatibility: VersionCompatibilityConfig{
+			RequiredVersion:         "18.0",
+			CheckVersionOnStartup:   true,
+			FeatureDetectionTimeout: 10 * time.Second,
+			StrictVersionCheck:      true,
+		},
+		PageChecksums: PageChecksumsConfig{
+			Enabled:                true,
+			VerifyOnRead:           true,
+			LogCorruption:          true,
+			IgnoreChecksumsFailure: false,
+		},
+		UpgradeCompatibility: UpgradeCompatibilityConfig{
+			PreserveStatistics:    true,
+			EnableParallelUpgrade: true,
+			ParallelJobs:          4,
+			EnableDirectorySwap:   true,
+			UpgradeTimeout:        30 * time.Minute,
+			ValidateUpgradePath:   true,
+			BackupBeforeUpgrade:   true,
+			ProactivePageFreezing: true,
 		},
 	}
 }

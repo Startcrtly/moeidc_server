@@ -7,6 +7,31 @@ import (
 	"time"
 )
 
+// PostgreSQL18Config PostgreSQL 18特性配置 - 强制启用所有特性
+type PostgreSQL18Config struct {
+	// 异步I/O配置
+	IOMethod                 string `yaml:"io_method" json:"io_method"` // "worker", "io_uring", "sync"
+	OptimizeSequentialScans  bool   `yaml:"optimize_sequential_scans" json:"optimize_sequential_scans"`
+	OptimizeBitmapHeapScans  bool   `yaml:"optimize_bitmap_heap_scans" json:"optimize_bitmap_heap_scans"`
+	OptimizeVacuumOperations bool   `yaml:"optimize_vacuum_operations" json:"optimize_vacuum_operations"`
+
+	// 监控配置
+	MonitoringInterval time.Duration `yaml:"monitoring_interval" json:"monitoring_interval"`
+	RetentionPeriod    time.Duration `yaml:"retention_period" json:"retention_period"`
+
+	// 查询优化配置
+	EnableSkipScanOptimization bool `yaml:"enable_skip_scan_optimization" json:"enable_skip_scan_optimization"`
+	EnableParallelIndexBuilds  bool `yaml:"enable_parallel_index_builds" json:"enable_parallel_index_builds"`
+
+	// 开发者特性配置
+	DefaultVirtualColumns bool `yaml:"default_virtual_columns" json:"default_virtual_columns"`
+	UseUUIDv7AsDefault    bool `yaml:"use_uuidv7_as_default" json:"use_uuidv7_as_default"`
+
+	// 安全特性配置
+	DefaultHashAlgorithm string `yaml:"default_hash_algorithm" json:"default_hash_algorithm"` // "sha256", "sha512"
+	EnableFIPSMode       bool   `yaml:"enable_fips_mode" json:"enable_fips_mode"`
+}
+
 // Config 应用配置
 type Config struct {
 	Server   ServerConfig   `yaml:"server" json:"server"`
@@ -44,6 +69,9 @@ type DatabaseConfig struct {
 	ConnMaxIdleTime time.Duration `yaml:"conn_max_idle_time" json:"conn_max_idle_time"`
 	LogLevel        string        `yaml:"log_level" json:"log_level"`
 	SlowThreshold   time.Duration `yaml:"slow_threshold" json:"slow_threshold"`
+
+	// PostgreSQL 18 特性配置
+	PostgreSQL18 *PostgreSQL18Config `yaml:"postgresql18" json:"postgresql18"`
 }
 
 // CacheConfig 缓存配置
@@ -119,6 +147,21 @@ func DefaultConfig() Config {
 			ConnMaxIdleTime: 10 * time.Minute,
 			LogLevel:        "warn",
 			SlowThreshold:   200 * time.Millisecond,
+			// PostgreSQL 18 默认配置 - 启用所有特性
+			PostgreSQL18: &PostgreSQL18Config{
+				IOMethod:                   "worker",
+				OptimizeSequentialScans:    true,
+				OptimizeBitmapHeapScans:    true,
+				OptimizeVacuumOperations:   true,
+				MonitoringInterval:         30 * time.Second,
+				RetentionPeriod:            24 * time.Hour,
+				EnableSkipScanOptimization: true,
+				EnableParallelIndexBuilds:  true,
+				DefaultVirtualColumns:      true,
+				UseUUIDv7AsDefault:         true,
+				DefaultHashAlgorithm:       "sha256",
+				EnableFIPSMode:             false,
+			},
 		},
 		Cache: CacheConfig{
 			Host:            "localhost",

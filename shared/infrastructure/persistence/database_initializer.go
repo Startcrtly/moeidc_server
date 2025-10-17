@@ -90,6 +90,32 @@ func (di *DatabaseInitializer) convertConfig(dbConfig configs.DatabaseConfig) Da
 				EnableReturningOldNew:    dbConfig.PostgreSQL18.FeatureFlags.EnableReturningOldNew,
 				EnableEnhancedMonitoring: dbConfig.PostgreSQL18.FeatureFlags.EnableEnhancedMonitoring,
 				EnableSecurityFeatures:   dbConfig.PostgreSQL18.FeatureFlags.EnableSecurityFeatures,
+				EnablePageChecksums:      dbConfig.PostgreSQL18.FeatureFlags.EnablePageChecksums,
+				EnableParallelIndexBuild: dbConfig.PostgreSQL18.FeatureFlags.EnableParallelIndexBuild,
+				EnableOAuthAuth:          dbConfig.PostgreSQL18.FeatureFlags.EnableOAuthAuth,
+				EnableTLS13:              dbConfig.PostgreSQL18.FeatureFlags.EnableTLS13,
+			},
+			VersionCompatibility: VersionCompatibilityConfig{
+				RequiredVersion:         dbConfig.PostgreSQL18.VersionCompatibility.RequiredVersion,
+				CheckVersionOnStartup:   dbConfig.PostgreSQL18.VersionCompatibility.CheckVersionOnStartup,
+				FeatureDetectionTimeout: dbConfig.PostgreSQL18.VersionCompatibility.FeatureDetectionTimeout,
+				StrictVersionCheck:      dbConfig.PostgreSQL18.VersionCompatibility.StrictVersionCheck,
+			},
+			PageChecksums: PageChecksumsConfig{
+				Enabled:                dbConfig.PostgreSQL18.PageChecksums.Enabled,
+				VerifyOnRead:           dbConfig.PostgreSQL18.PageChecksums.VerifyOnRead,
+				LogCorruption:          dbConfig.PostgreSQL18.PageChecksums.LogCorruption,
+				IgnoreChecksumsFailure: dbConfig.PostgreSQL18.PageChecksums.IgnoreChecksumsFailure,
+			},
+			UpgradeCompatibility: UpgradeCompatibilityConfig{
+				PreserveStatistics:    dbConfig.PostgreSQL18.UpgradeCompatibility.PreserveStatistics,
+				EnableParallelUpgrade: dbConfig.PostgreSQL18.UpgradeCompatibility.EnableParallelUpgrade,
+				ParallelJobs:          dbConfig.PostgreSQL18.UpgradeCompatibility.ParallelJobs,
+				EnableDirectorySwap:   dbConfig.PostgreSQL18.UpgradeCompatibility.EnableDirectorySwap,
+				UpgradeTimeout:        dbConfig.PostgreSQL18.UpgradeCompatibility.UpgradeTimeout,
+				ValidateUpgradePath:   dbConfig.PostgreSQL18.UpgradeCompatibility.ValidateUpgradePath,
+				BackupBeforeUpgrade:   dbConfig.PostgreSQL18.UpgradeCompatibility.BackupBeforeUpgrade,
+				ProactivePageFreezing: dbConfig.PostgreSQL18.UpgradeCompatibility.ProactivePageFreezing,
 			},
 		}
 	}

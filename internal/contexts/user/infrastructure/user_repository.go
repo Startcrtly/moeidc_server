@@ -7,17 +7,24 @@ import (
 	"fmt"
 	"time"
 
+	"moeserver/internal/contexts/auth/application"
 	"moeserver/internal/contexts/user/domain"
 	sharedDomain "moeserver/shared/domain"
 	"moeserver/shared/infrastructure"
+	"moeserver/shared/infrastructure/persistence"
 
+	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 )
 
 // UserRepository 用户仓储实现
 type UserRepository struct {
-	db    *gorm.DB
-	cache infrastructure.Cache
+	db                *gorm.DB
+	cache             infrastructure.Cache
+	queryOptimizer    *persistence.PostgreSQL18QueryOptimizer
+	returningExecutor *persistence.PostgreSQL18ReturningExecutor
+	auditLogger       *persistence.AuditLogger
+	tracker           *persistence.DataModificationTracker
 }
 
 // 确保UserRepository实现了domain.UserRepository接口
@@ -44,9 +51,39 @@ func (UserModel) TableName() string {
 
 // NewUserRepository 创建用户仓储
 func NewUserRepository(db *gorm.DB, cache infrastructure.Cache) *UserRepository {
+	return NewUserRepositoryWithConfig(db, cache, persistence.GetDefaultPostgreSQL18Config())
+}
+
+// NewUserRepositoryWithConfig 创建带配置的用户仓储
+func NewUserRepositoryWithConfig(db *gorm.DB, cache infrastructure.Cache, config *persistence.PostgreSQL18Config) *UserRepository {
+	// Create PostgreSQL 18 components
+	queryOptimizer, err := persistence.NewPostgreSQL18QueryOptimizer(db, config)
+	if err != nil {
+		// Log error but continue with basic functionality
+		fmt.Printf("Warning: failed to create query optimizer: %v\n", err)
+	}
+
+	returningExecutor, err := persistence.NewPostgreSQL18ReturningExecutor(db, config)
+	if err != nil {
+		// Log error but continue with basic functionality
+		fmt.Printf("Warning: failed to create returning executor: %v\n", err)
+	}
+
+	var auditLogger *persistence.AuditLogger
+	var tracker *persistence.DataModificationTracker
+
+	if returningExecutor != nil {
+		auditLogger = persistence.NewAuditLogger(returningExecutor, db)
+		tracker = persistence.NewDataModificationTracker(returningExecutor, auditLogger)
+	}
+
 	return &UserRepository{
-		db:    db,
-		cache: cache,
+		db:                db,
+		cache:             cache,
+		queryOptimizer:    queryOptimizer,
+		returningExecutor: returningExecutor,
+		auditLogger:       auditLogger,
+		tracker:           tracker,
 	}
 }
 
@@ -54,21 +91,76 @@ func NewUserRepository(db *gorm.DB, cache infrastructure.Cache) *UserRepository 
 func (r *UserRepository) Save(ctx context.Context, user *domain.User) error {
 	model := r.domainToModel(user)
 
+	// 提取用户上下文信息用于审计
+	userContext := r.extractUserContext(ctx)
+
 	// 检查是否存在
 	var existing UserModel
 	err := r.db.WithContext(ctx).Where("id = ?", model.ID).First(&existing).Error
 
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		// 创建新记录
-		if createErr := r.db.WithContext(ctx).Create(model).Error; createErr != nil {
-			return fmt.Errorf("failed to create user: %w", createErr)
+		// 创建新记录 - Use RETURNING NEW for INSERT
+		if r.tracker != nil {
+			data := map[string]interface{}{
+				"id":            model.ID,
+				"username":      model.Username,
+				"email":         model.Email,
+				"password_hash": model.PasswordHash,
+				"roles":         model.Roles,
+				"is_active":     model.IsActive,
+				"last_login_at": model.LastLoginAt,
+				"created_at":    model.CreatedAt,
+				"updated_at":    model.UpdatedAt,
+				"version":       model.Version,
+			}
+
+			result, trackErr := r.tracker.TrackInsert(ctx, "users", data, userContext)
+			if trackErr != nil {
+				// Fall back to standard GORM create
+				if createErr := r.db.WithContext(ctx).Create(model).Error; createErr != nil {
+					return fmt.Errorf("failed to create user: %w", createErr)
+				}
+			} else {
+				// Log the audit result
+				fmt.Printf("User created with audit: %d rows affected\n", result.RowsAffected)
+			}
+		} else {
+			// Standard GORM create
+			if createErr := r.db.WithContext(ctx).Create(model).Error; createErr != nil {
+				return fmt.Errorf("failed to create user: %w", createErr)
+			}
 		}
 	} else if err != nil {
 		return fmt.Errorf("failed to check existing user: %w", err)
 	} else {
-		// 更新现有记录
-		if updateErr := r.db.WithContext(ctx).Model(&existing).Updates(model).Error; updateErr != nil {
-			return fmt.Errorf("failed to update user: %w", updateErr)
+		// 更新现有记录 - Use RETURNING OLD, NEW for UPDATE
+		if r.tracker != nil {
+			updates := map[string]interface{}{
+				"username":      model.Username,
+				"email":         model.Email,
+				"password_hash": model.PasswordHash,
+				"roles":         model.Roles,
+				"is_active":     model.IsActive,
+				"last_login_at": model.LastLoginAt,
+				"updated_at":    model.UpdatedAt,
+				"version":       model.Version,
+			}
+
+			result, trackErr := r.tracker.TrackUpdate(ctx, "users", updates, "id = $1", []interface{}{model.ID}, userContext)
+			if trackErr != nil {
+				// Fall back to standard GORM update
+				if updateErr := r.db.WithContext(ctx).Model(&existing).Updates(model).Error; updateErr != nil {
+					return fmt.Errorf("failed to update user: %w", updateErr)
+				}
+			} else {
+				// Log the audit result
+				fmt.Printf("User updated with audit: %d rows affected\n", result.RowsAffected)
+			}
+		} else {
+			// Standard GORM update
+			if updateErr := r.db.WithContext(ctx).Model(&existing).Updates(model).Error; updateErr != nil {
+				return fmt.Errorf("failed to update user: %w", updateErr)
+			}
 		}
 	}
 
@@ -169,14 +261,36 @@ func (r *UserRepository) FindByEmail(ctx context.Context, email string) (*domain
 
 // Delete 删除用户
 func (r *UserRepository) Delete(ctx context.Context, id string) error {
-	result := r.db.WithContext(ctx).Delete(&UserModel{}, "id = ?", id)
+	// 提取用户上下文信息用于审计
+	userContext := r.extractUserContext(ctx)
 
-	if result.Error != nil {
-		return fmt.Errorf("failed to delete user: %w", result.Error)
-	}
-
-	if result.RowsAffected == 0 {
-		return sharedDomain.NewNotFoundError("user")
+	// 删除用户 - Use RETURNING OLD for DELETE
+	if r.tracker != nil {
+		result, trackErr := r.tracker.TrackDelete(ctx, "users", "id = $1", []interface{}{id}, userContext)
+		if trackErr != nil {
+			// Fall back to standard GORM delete
+			result := r.db.WithContext(ctx).Delete(&UserModel{}, "id = ?", id)
+			if result.Error != nil {
+				return fmt.Errorf("failed to delete user: %w", result.Error)
+			}
+			if result.RowsAffected == 0 {
+				return sharedDomain.NewNotFoundError("user")
+			}
+		} else {
+			fmt.Printf("User deleted with audit: %d rows affected\n", result.RowsAffected)
+			if result.RowsAffected == 0 {
+				return sharedDomain.NewNotFoundError("user")
+			}
+		}
+	} else {
+		// Standard GORM delete
+		result := r.db.WithContext(ctx).Delete(&UserModel{}, "id = ?", id)
+		if result.Error != nil {
+			return fmt.Errorf("failed to delete user: %w", result.Error)
+		}
+		if result.RowsAffected == 0 {
+			return sharedDomain.NewNotFoundError("user")
+		}
 	}
 
 	// 清除缓存
@@ -578,4 +692,55 @@ func (r *UserRepository) clearUserCache(ctx context.Context, id string) {
 			}
 		}
 	}
+}
+
+// ============================================================================
+// 辅助方法
+// ============================================================================
+
+// extractUserContext 从上下文中提取用户信息用于审计
+func (r *UserRepository) extractUserContext(ctx context.Context) map[string]string {
+	userContext := map[string]string{
+		"user_id":    "system",
+		"ip_address": "127.0.0.1",
+		"user_agent": "system",
+	}
+
+	// 尝试从上下文中提取Gin上下文
+	if ginCtx, ok := ctx.Value("gin_context").(*gin.Context); ok {
+		// 提取用户ID
+		if userID := application.GetCurrentUserID(ginCtx); userID != "" {
+			userContext["user_id"] = userID
+		}
+
+		// 提取客户端信息
+		clientInfo := application.ExtractClientInfo(ginCtx)
+		if clientInfo.IPAddress != "" {
+			userContext["ip_address"] = clientInfo.IPAddress
+		}
+		if clientInfo.UserAgent != "" {
+			userContext["user_agent"] = clientInfo.UserAgent
+		}
+	}
+
+	// 尝试从标准上下文值中提取
+	if userID := ctx.Value("user_id"); userID != nil {
+		if userIDStr, ok := userID.(string); ok && userIDStr != "" {
+			userContext["user_id"] = userIDStr
+		}
+	}
+
+	if clientIP := ctx.Value("client_ip"); clientIP != nil {
+		if clientIPStr, ok := clientIP.(string); ok && clientIPStr != "" {
+			userContext["ip_address"] = clientIPStr
+		}
+	}
+
+	if userAgent := ctx.Value("user_agent"); userAgent != nil {
+		if userAgentStr, ok := userAgent.(string); ok && userAgentStr != "" {
+			userContext["user_agent"] = userAgentStr
+		}
+	}
+
+	return userContext
 }

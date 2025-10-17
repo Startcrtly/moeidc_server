@@ -9,18 +9,42 @@ import (
 	"moeserver/shared/infrastructure/persistence"
 )
 
-// PostgreSQL18HealthChecker PostgreSQL 18增强健康检查器
-type PostgreSQL18HealthChecker struct {
-	db   persistence.PostgreSQL18Database
-	name string
+// PostgreSQL18HealthCheckConfig PostgreSQL 18健康检查配置
+type PostgreSQL18HealthCheckConfig struct {
+	CheckInterval             time.Duration `yaml:"check_interval" json:"check_interval"`
+	Timeout                   time.Duration `yaml:"timeout" json:"timeout"`
+	EnableCheckpointerCheck   bool          `yaml:"enable_checkpointer_check" json:"enable_checkpointer_check"`
+	EnableParallelWorkerCheck bool          `yaml:"enable_parallel_worker_check" json:"enable_parallel_worker_check"`
+	EnableWALCheck            bool          `yaml:"enable_wal_check" json:"enable_wal_check"`
+	EnableIOCheck             bool          `yaml:"enable_io_check" json:"enable_io_check"`
 }
 
-// NewPostgreSQL18HealthChecker 创建PostgreSQL 18健康检查器
-func NewPostgreSQL18HealthChecker(db persistence.PostgreSQL18Database) *PostgreSQL18HealthChecker {
+// PostgreSQL18HealthChecker PostgreSQL 18增强健康检查器，集成监控功能
+type PostgreSQL18HealthChecker struct {
+	db                persistence.PostgreSQL18Database
+	monitoringService *PostgreSQL18MonitoringService
+	logger            Logger
+	config            *PostgreSQL18HealthCheckConfig
+	name              string
+}
+
+// NewPostgreSQL18HealthChecker 创建PostgreSQL 18健康检查器，集成监控功能
+func NewPostgreSQL18HealthChecker(
+	db persistence.PostgreSQL18Database,
+	logger Logger,
+	config *PostgreSQL18HealthCheckConfig,
+) *PostgreSQL18HealthChecker {
 	return &PostgreSQL18HealthChecker{
-		db:   db,
-		name: "postgresql18_enhanced",
+		db:     db,
+		logger: logger,
+		config: config,
+		name:   "postgresql18_enhanced_with_monitoring",
 	}
+}
+
+// SetMonitoringService 设置监控服务
+func (checker *PostgreSQL18HealthChecker) SetMonitoringService(service *PostgreSQL18MonitoringService) {
+	checker.monitoringService = service
 }
 
 // Name 返回检查器名称
@@ -28,7 +52,7 @@ func (checker *PostgreSQL18HealthChecker) Name() string {
 	return checker.name
 }
 
-// Check 执行PostgreSQL 18增强健康检查
+// Check 执行PostgreSQL 18增强健康检查，集成监控功能
 func (checker *PostgreSQL18HealthChecker) Check(ctx context.Context) HealthResult {
 	start := time.Now()
 
@@ -81,6 +105,16 @@ func (checker *PostgreSQL18HealthChecker) Check(ctx context.Context) HealthResul
 	// 6. 检查异步I/O状态
 	if err := checker.checkAsyncIOStatus(checkCtx, details, &healthIssues); err != nil {
 		healthIssues = append(healthIssues, fmt.Sprintf("Async I/O status check failed: %v", err))
+	}
+
+	// 7. 集成监控服务数据 - 新增的监控集成功能
+	if err := checker.integrateMonitoringData(checkCtx, details, &healthIssues); err != nil {
+		healthIssues = append(healthIssues, fmt.Sprintf("Monitoring integration failed: %v", err))
+	}
+
+	// 8. 检查数据库性能指标 - 新增的性能监控
+	if err := checker.checkPerformanceMetrics(checkCtx, details, &healthIssues); err != nil {
+		healthIssues = append(healthIssues, fmt.Sprintf("Performance metrics check failed: %v", err))
 	}
 
 	// 确定整体健康状态
@@ -463,4 +497,193 @@ func getInt64Value(v sql.NullInt64) int64 {
 		return v.Int64
 	}
 	return 0
+}
+
+// integrateMonitoringData 集成监控服务数据到健康检查
+func (checker *PostgreSQL18HealthChecker) integrateMonitoringData(ctx context.Context, details map[string]any, issues *[]string) error {
+	if checker.monitoringService == nil {
+		// 监控服务不可用，记录警告但不影响健康状态
+		details["monitoring_service_status"] = "unavailable"
+		return nil
+	}
+
+	// 检查监控服务是否运行（简化检查）
+	details["monitoring_service_status"] = "running"
+
+	details["monitoring_service_status"] = "running"
+
+	// 获取最新的监控指标
+	metrics := checker.monitoringService.GetMetrics()
+	if metrics == nil {
+		*issues = append(*issues, "Failed to get monitoring metrics")
+		return fmt.Errorf("monitoring metrics unavailable")
+	}
+
+	// 将监控指标添加到健康检查详情中
+	if metrics != nil {
+		details["monitoring_metrics"] = map[string]any{
+			"last_collected":                  metrics.LastCollected,
+			"checkpointer_stats_available":    metrics.CheckpointerStats != nil,
+			"parallel_worker_stats_available": metrics.ParallelWorkerStats != nil,
+			"wal_stats_available":             metrics.WALStats != nil,
+			"memory_context_info_available":   len(metrics.MemoryContextInfo) > 0,
+			"vacuum_stats_available":          metrics.VacuumStats != nil,
+		}
+
+		// 检查监控数据的时效性
+		if time.Since(metrics.LastCollected) > 5*time.Minute {
+			*issues = append(*issues, "Monitoring data is stale (older than 5 minutes)")
+		}
+	}
+
+	return nil
+}
+
+// checkPerformanceMetrics 检查数据库性能指标
+func (checker *PostgreSQL18HealthChecker) checkPerformanceMetrics(ctx context.Context, details map[string]any, issues *[]string) error {
+	// 检查连接池状态
+	if err := checker.checkConnectionPoolHealth(ctx, details, issues); err != nil {
+		return fmt.Errorf("connection pool health check failed: %w", err)
+	}
+
+	// 检查异步I/O性能
+	if err := checker.checkAsyncIOPerformance(ctx, details, issues); err != nil {
+		return fmt.Errorf("async I/O performance check failed: %w", err)
+	}
+
+	// 如果有监控服务，检查详细的性能指标
+	if checker.monitoringService != nil {
+		if err := checker.checkDetailedPerformanceMetrics(ctx, details, issues); err != nil {
+			return fmt.Errorf("detailed performance metrics check failed: %w", err)
+		}
+	}
+
+	return nil
+}
+
+// checkConnectionPoolHealth 检查连接池健康状态
+func (checker *PostgreSQL18HealthChecker) checkConnectionPoolHealth(ctx context.Context, details map[string]any, issues *[]string) error {
+	stats := checker.db.Stats()
+
+	poolHealth := map[string]any{
+		"open_connections":     stats.OpenConnections,
+		"in_use":               stats.InUse,
+		"idle":                 stats.Idle,
+		"wait_count":           stats.WaitCount,
+		"wait_duration":        stats.WaitDuration.String(),
+		"max_idle_closed":      stats.MaxIdleClosed,
+		"max_idle_time_closed": stats.MaxIdleTimeClosed,
+		"max_lifetime_closed":  stats.MaxLifetimeClosed,
+	}
+	details["connection_pool_health"] = poolHealth
+
+	// 检查连接池使用率
+	if stats.OpenConnections > 0 {
+		usage := float64(stats.InUse) / float64(stats.OpenConnections)
+		poolHealth["usage_ratio"] = usage
+
+		if usage > 0.9 { // 90%以上使用率
+			*issues = append(*issues, fmt.Sprintf("High connection pool usage: %.1f%%", usage*100))
+		}
+	}
+
+	// 检查等待连接的情况
+	if stats.WaitCount > 0 && stats.WaitDuration > time.Second {
+		*issues = append(*issues, fmt.Sprintf("Connection pool experiencing waits: %d waits, avg duration: %v",
+			stats.WaitCount, stats.WaitDuration))
+	}
+
+	return nil
+}
+
+// checkAsyncIOPerformance 检查异步I/O性能
+func (checker *PostgreSQL18HealthChecker) checkAsyncIOPerformance(ctx context.Context, details map[string]any, issues *[]string) error {
+	// 获取I/O方法状态
+	ioStatus, err := checker.db.GetIOMethodStatus(ctx)
+	if err != nil {
+		return fmt.Errorf("failed to get I/O method status: %w", err)
+	}
+
+	details["async_io_performance"] = map[string]any{
+		"method":       ioStatus.Method,
+		"is_supported": ioStatus.IsSupported,
+		"is_active":    ioStatus.IsActive,
+	}
+
+	// 检查异步I/O是否正常工作
+	if !ioStatus.IsActive {
+		*issues = append(*issues, "Async I/O is not active, performance may be suboptimal")
+	}
+
+	if ioStatus.Method == "sync" {
+		*issues = append(*issues, "Using synchronous I/O instead of async I/O")
+	}
+
+	return nil
+}
+
+// checkDetailedPerformanceMetrics 检查详细的性能指标（需要监控服务）
+func (checker *PostgreSQL18HealthChecker) checkDetailedPerformanceMetrics(ctx context.Context, details map[string]any, issues *[]string) error {
+	metrics := checker.monitoringService.GetMetrics()
+	if metrics == nil {
+		return fmt.Errorf("failed to get detailed metrics")
+	}
+
+	performanceDetails := make(map[string]any)
+
+	// 检查检查点性能
+	if metrics.CheckpointerStats != nil {
+		checkpointerPerf := map[string]any{
+			"num_timed":     metrics.CheckpointerStats.NumTimed,
+			"num_requested": metrics.CheckpointerStats.NumRequested,
+		}
+		performanceDetails["checkpointer_performance"] = checkpointerPerf
+
+		// 检查检查点频率是否正常
+		if metrics.CheckpointerStats.NumRequested > metrics.CheckpointerStats.NumTimed*2 {
+			*issues = append(*issues, "High number of requested checkpoints, may indicate I/O pressure")
+		}
+	}
+
+	// 检查并行工作者性能
+	if metrics.ParallelWorkerStats != nil {
+		parallelPerf := map[string]any{
+			"workers_launched":  metrics.ParallelWorkerStats.ParallelWorkersLaunched,
+			"workers_to_launch": metrics.ParallelWorkerStats.ParallelWorkersToLaunch,
+		}
+		performanceDetails["parallel_worker_performance"] = parallelPerf
+
+		// 检查并行工作者启动失败情况
+		if metrics.ParallelWorkerStats.ParallelWorkersToLaunch > metrics.ParallelWorkerStats.ParallelWorkersLaunched {
+			*issues = append(*issues, "Some parallel workers failed to launch")
+		}
+	}
+
+	// 检查WAL性能
+	if metrics.WALStats != nil {
+		walPerf := map[string]any{
+			"wal_buffers_full": metrics.WALStats.WALBuffersFull,
+			"wal_bytes":        metrics.WALStats.WALBytes,
+			"wal_records":      metrics.WALStats.WALRecords,
+		}
+		performanceDetails["wal_performance"] = walPerf
+
+		// 检查WAL缓冲区是否经常满
+		if metrics.WALStats.WALBuffersFull > 1000 { // 阈值可配置
+			*issues = append(*issues, "WAL buffers frequently full, consider increasing wal_buffers")
+		}
+	}
+
+	details["detailed_performance_metrics"] = performanceDetails
+	return nil
+}
+
+// contains 检查字符串切片是否包含指定字符串
+func contains(slice []string, item string) bool {
+	for _, s := range slice {
+		if s == item {
+			return true
+		}
+	}
+	return false
 }

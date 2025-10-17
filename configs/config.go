@@ -44,6 +44,15 @@ type PostgreSQL18Config struct {
 
 	// 特性开关
 	FeatureFlags PostgreSQL18FeatureFlags `yaml:"feature_flags" env:"FEATURE_FLAGS"`
+
+	// 版本兼容性配置
+	VersionCompatibility VersionCompatibilityConfig `yaml:"version_compatibility" env:"VERSION_COMPATIBILITY"`
+
+	// 页面校验和配置
+	PageChecksums PageChecksumsConfig `yaml:"page_checksums" env:"PAGE_CHECKSUMS"`
+
+	// 升级兼容性配置
+	UpgradeCompatibility UpgradeCompatibilityConfig `yaml:"upgrade_compatibility" env:"UPGRADE_COMPATIBILITY"`
 }
 
 // AsyncIOConfig 异步I/O配置
@@ -78,6 +87,38 @@ type PostgreSQL18FeatureFlags struct {
 	EnableReturningOldNew    bool `yaml:"enable_returning_old_new" env:"ENABLE_RETURNING_OLD_NEW" default:"true"`
 	EnableEnhancedMonitoring bool `yaml:"enable_enhanced_monitoring" env:"ENABLE_ENHANCED_MONITORING" default:"true"`
 	EnableSecurityFeatures   bool `yaml:"enable_security_features" env:"ENABLE_SECURITY_FEATURES" default:"true"`
+	EnablePageChecksums      bool `yaml:"enable_page_checksums" env:"ENABLE_PAGE_CHECKSUMS" default:"true"`
+	EnableParallelIndexBuild bool `yaml:"enable_parallel_index_build" env:"ENABLE_PARALLEL_INDEX_BUILD" default:"true"`
+	EnableOAuthAuth          bool `yaml:"enable_oauth_auth" env:"ENABLE_OAUTH_AUTH" default:"false"`
+	EnableTLS13              bool `yaml:"enable_tls13" env:"ENABLE_TLS13" default:"true"`
+}
+
+// VersionCompatibilityConfig 版本兼容性配置
+type VersionCompatibilityConfig struct {
+	RequiredVersion         string        `yaml:"required_version" env:"REQUIRED_VERSION" default:"18.0"`
+	CheckVersionOnStartup   bool          `yaml:"check_version_on_startup" env:"CHECK_VERSION_ON_STARTUP" default:"true"`
+	FeatureDetectionTimeout time.Duration `yaml:"feature_detection_timeout" env:"FEATURE_DETECTION_TIMEOUT" default:"10s"`
+	StrictVersionCheck      bool          `yaml:"strict_version_check" env:"STRICT_VERSION_CHECK" default:"true"`
+}
+
+// PageChecksumsConfig 页面校验和配置
+type PageChecksumsConfig struct {
+	Enabled                bool `yaml:"enabled" env:"ENABLED" default:"true"`
+	VerifyOnRead           bool `yaml:"verify_on_read" env:"VERIFY_ON_READ" default:"true"`
+	LogCorruption          bool `yaml:"log_corruption" env:"LOG_CORRUPTION" default:"true"`
+	IgnoreChecksumsFailure bool `yaml:"ignore_checksums_failure" env:"IGNORE_CHECKSUMS_FAILURE" default:"false"`
+}
+
+// UpgradeCompatibilityConfig 升级兼容性配置
+type UpgradeCompatibilityConfig struct {
+	PreserveStatistics    bool          `yaml:"preserve_statistics" env:"PRESERVE_STATISTICS" default:"true"`
+	EnableParallelUpgrade bool          `yaml:"enable_parallel_upgrade" env:"ENABLE_PARALLEL_UPGRADE" default:"true"`
+	ParallelJobs          int           `yaml:"parallel_jobs" env:"PARALLEL_JOBS" default:"4"`
+	EnableDirectorySwap   bool          `yaml:"enable_directory_swap" env:"ENABLE_DIRECTORY_SWAP" default:"true"`
+	UpgradeTimeout        time.Duration `yaml:"upgrade_timeout" env:"UPGRADE_TIMEOUT" default:"30m"`
+	ValidateUpgradePath   bool          `yaml:"validate_upgrade_path" env:"VALIDATE_UPGRADE_PATH" default:"true"`
+	BackupBeforeUpgrade   bool          `yaml:"backup_before_upgrade" env:"BACKUP_BEFORE_UPGRADE" default:"true"`
+	ProactivePageFreezing bool          `yaml:"proactive_page_freezing" env:"PROACTIVE_PAGE_FREEZING" default:"true"`
 }
 
 // LoggerConfig 日志配置

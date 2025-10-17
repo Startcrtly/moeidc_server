@@ -44,13 +44,35 @@ database:
       enable_returning_old_new: true
       enable_enhanced_monitoring: true
       enable_security_features: true
+      enable_page_checksums: true
+      enable_parallel_index_build: true
+      enable_oauth_auth: false
+      enable_tls13: true
     
-    # 版本兼容性
+    # 版本兼容性配置
     version_compatibility:
-      min_version: "14.0"
-      target_version: "18.0"
-      enable_graceful_degradation: true
+      required_version: "18.0"
       check_version_on_startup: true
+      feature_detection_timeout: "10s"
+      strict_version_check: true
+    
+    # 页面校验和配置
+    page_checksums:
+      enabled: true
+      verify_on_read: true
+      log_corruption: true
+      ignore_checksums_failure: false
+    
+    # 升级兼容性配置
+    upgrade_compatibility:
+      preserve_statistics: true
+      enable_parallel_upgrade: true
+      parallel_jobs: 4
+      enable_directory_swap: true
+      upgrade_timeout: "30m"
+      validate_upgrade_path: true
+      backup_before_upgrade: true
+      proactive_page_freezing: true
 
 cache:
   host: "localhost"

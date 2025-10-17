@@ -22,12 +22,17 @@ type PostgreSQL18Database interface {
 	// PostgreSQL 18配置管理
 	GetPostgreSQL18Config() *PostgreSQL18Config
 	UpdatePostgreSQL18Config(config *PostgreSQL18Config) error
+
+	// 版本兼容性检查
+	CheckVersionCompatibility(ctx context.Context) (*FeatureCompatibility, error)
+	ValidateUpgradePath(ctx context.Context) (*UpgradeValidation, error)
 }
 
 // EnhancedGormDatabase 增强的GORM数据库实现
 type EnhancedGormDatabase struct {
 	*GormDatabase
-	pg18Config *PostgreSQL18Config
+	pg18Config           *PostgreSQL18Config
+	compatibilityChecker *VersionCompatibilityChecker
 }
 
 // NewEnhancedGormDatabase 创建增强的GORM数据库实例
@@ -43,12 +48,46 @@ func NewEnhancedGormDatabase(cfg DatabaseConfig, pg18Config *PostgreSQL18Config)
 		pg18Config = GetDefaultPostgreSQL18Config()
 	}
 
+	// Create version compatibility checker
+	compatibilityChecker := NewVersionCompatibilityChecker(&pg18Config.VersionCompatibility)
+
 	enhanced := &EnhancedGormDatabase{
-		GormDatabase: baseDB,
-		pg18Config:   pg18Config,
+		GormDatabase:         baseDB,
+		pg18Config:           pg18Config,
+		compatibilityChecker: compatibilityChecker,
+	}
+
+	// Check version compatibility on startup if enabled
+	if pg18Config.VersionCompatibility.CheckVersionOnStartup {
+		ctx, cancel := context.WithTimeout(context.Background(), pg18Config.VersionCompatibility.FeatureDetectionTimeout)
+		defer cancel()
+
+		_, err := baseDB.DB().DB()
+		if err == nil {
+			compatibility, err := enhanced.CheckVersionCompatibility(ctx)
+			if err != nil {
+				// Log warning but don't fail startup
+				fmt.Printf("Warning: Version compatibility check failed: %v\n", err)
+			} else if compatibility.CompatibilityLevel == CompatibilityNone {
+				return nil, fmt.Errorf("PostgreSQL version %s is not compatible. Required version: %s",
+					compatibility.PostgreSQLVersion.Full, pg18Config.VersionCompatibility.RequiredVersion)
+			}
+		}
 	}
 
 	return enhanced, nil
+}
+
+// CreateEnhancedGormDatabaseFromConfig 从配置创建增强的GORM数据库实例
+func CreateEnhancedGormDatabaseFromConfig(cfg DatabaseConfig) (*EnhancedGormDatabase, error) {
+	// 提取PostgreSQL 18配置
+	var pg18Config *PostgreSQL18Config
+	if cfg.PostgreSQL18 != nil {
+		pg18Config = cfg.PostgreSQL18
+	}
+
+	// 创建增强数据库
+	return NewEnhancedGormDatabase(cfg, pg18Config)
 }
 
 // ConfigureAsyncIO 配置异步I/O
@@ -82,7 +121,7 @@ func (d *EnhancedGormDatabase) ConfigureAsyncIO(ctx context.Context, method stri
 	}
 
 	// 配置异步I/O方法
-	sqlDB, err := d.db.DB()
+	sqlDB, err := d.DB().DB()
 	if err != nil {
 		return fmt.Errorf("failed to get underlying sql.DB: %w", err)
 	}
@@ -107,7 +146,7 @@ func (d *EnhancedGormDatabase) ConfigureAsyncIO(ctx context.Context, method stri
 
 // GetIOMethodStatus 获取I/O方法状态
 func (d *EnhancedGormDatabase) GetIOMethodStatus(ctx context.Context) (*IOMethodStatus, error) {
-	sqlDB, err := d.db.DB()
+	sqlDB, err := d.DB().DB()
 	if err != nil {
 		return nil, fmt.Errorf("failed to get underlying sql.DB: %w", err)
 	}
@@ -141,7 +180,7 @@ func (d *EnhancedGormDatabase) OptimizeSequentialScan(ctx context.Context, table
 		return nil
 	}
 
-	sqlDB, err := d.db.DB()
+	sqlDB, err := d.DB().DB()
 	if err != nil {
 		return fmt.Errorf("failed to get underlying sql.DB: %w", err)
 	}
@@ -173,7 +212,7 @@ func (d *EnhancedGormDatabase) OptimizeVacuumOperations(ctx context.Context, tab
 		return nil
 	}
 
-	sqlDB, err := d.db.DB()
+	sqlDB, err := d.DB().DB()
 	if err != nil {
 		return fmt.Errorf("failed to get underlying sql.DB: %w", err)
 	}
@@ -210,5 +249,29 @@ func (d *EnhancedGormDatabase) UpdatePostgreSQL18Config(config *PostgreSQL18Conf
 	}
 
 	d.pg18Config = config
+
+	// Update compatibility checker configuration
+	d.compatibilityChecker = NewVersionCompatibilityChecker(&config.VersionCompatibility)
+
 	return nil
+}
+
+// CheckVersionCompatibility 检查版本兼容性
+func (d *EnhancedGormDatabase) CheckVersionCompatibility(ctx context.Context) (*FeatureCompatibility, error) {
+	sqlDB, err := d.DB().DB()
+	if err != nil {
+		return nil, fmt.Errorf("failed to get underlying sql.DB: %w", err)
+	}
+
+	return d.compatibilityChecker.CheckCompatibility(ctx, sqlDB)
+}
+
+// ValidateUpgradePath 验证升级路径
+func (d *EnhancedGormDatabase) ValidateUpgradePath(ctx context.Context) (*UpgradeValidation, error) {
+	sqlDB, err := d.DB().DB()
+	if err != nil {
+		return nil, fmt.Errorf("failed to get underlying sql.DB: %w", err)
+	}
+
+	return d.compatibilityChecker.ValidateUpgradePath(ctx, sqlDB)
 }

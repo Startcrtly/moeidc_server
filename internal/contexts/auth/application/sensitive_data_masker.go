@@ -212,10 +212,10 @@ func (m *SensitiveDataMasker) maskIPv6Simple(ip string) string {
 func (m *SensitiveDataMasker) maskIPv6WithIPv4Mapping(ip string) string {
 	// 例如: ::ffff:192.168.1.1 -> ::ffff:192.168.***.***
 	lowerIP := strings.ToLower(ip)
-	ffff_index := strings.Index(lowerIP, "::ffff:")
-	if ffff_index >= 0 {
-		prefix := ip[:ffff_index+7] // 包含 "::ffff:"
-		ipv4Part := ip[ffff_index+7:]
+	ffffIndex := strings.Index(lowerIP, "::ffff:")
+	if ffffIndex >= 0 {
+		prefix := ip[:ffffIndex+7] // 包含 "::ffff:"
+		ipv4Part := ip[ffffIndex+7:]
 		if m.isIPv4(ipv4Part) {
 			return prefix + m.maskIPv4(ipv4Part)
 		}

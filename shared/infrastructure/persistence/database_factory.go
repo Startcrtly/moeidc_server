@@ -45,7 +45,7 @@ func (f *DatabaseFactory) createEnhancedDatabase(cfg DatabaseConfig) (*EnhancedG
 	)
 
 	// 创建增强数据库实例
-	db, err := NewEnhancedGormDatabaseFromConfig(cfg)
+	db, err := CreateEnhancedGormDatabaseFromConfig(cfg)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create enhanced database: %w", err)
 	}
@@ -66,21 +66,48 @@ func (f *DatabaseFactory) createEnhancedDatabase(cfg DatabaseConfig) (*EnhancedG
 func (f *DatabaseFactory) initializePostgreSQL18Features(ctx context.Context, db *EnhancedGormDatabase) error {
 	config := db.GetPostgreSQL18Config()
 
-	// 验证PostgreSQL 18版本（强制要求）
-	if err := ValidatePostgreSQL18Version(ctx, db); err != nil {
-		return fmt.Errorf("PostgreSQL 18 validation failed: %w", err)
+	// 创建版本服务进行兼容性检查
+	versionService := NewPostgreSQL18VersionService(db, &config.VersionCompatibility)
+
+	// 执行版本兼容性检查和初始化
+	if err := versionService.InitializeWithVersionCheck(ctx); err != nil {
+		return fmt.Errorf("version compatibility initialization failed: %w", err)
 	}
 
-	f.logger.Info("PostgreSQL 18 version validated successfully")
+	f.logger.Info("PostgreSQL version compatibility check completed successfully")
 
-	// 配置异步I/O
+	// 配置异步I/O（PostgreSQL 18必须支持）
 	if config.IsAsyncIOEnabled() {
 		if err := f.configureAsyncIO(ctx, db, config); err != nil {
-			return fmt.Errorf("failed to configure async I/O: %w", err)
+			return fmt.Errorf("failed to configure PostgreSQL 18 async I/O: %w", err)
 		}
 	}
 
 	return nil
+}
+
+// CreateDatabaseWithVersionCheck 创建带版本兼容性检查的数据库
+func (f *DatabaseFactory) CreateDatabaseWithVersionCheck(cfg DatabaseConfig) (PostgreSQL18Database, error) {
+	// 确保有PostgreSQL 18配置
+	if cfg.PostgreSQL18 == nil {
+		cfg.PostgreSQL18 = GetDefaultPostgreSQL18Config()
+	}
+
+	// 启用严格版本检查
+	cfg.PostgreSQL18.VersionCompatibility.CheckVersionOnStartup = true
+	cfg.PostgreSQL18.VersionCompatibility.StrictVersionCheck = true
+
+	return f.CreateEnhancedDatabase(cfg)
+}
+
+// GetCompatibilityReport 获取数据库兼容性报告
+func (f *DatabaseFactory) GetCompatibilityReport(ctx context.Context, db PostgreSQL18Database) (*CompatibilityReport, error) {
+	// 创建版本服务
+	config := db.GetPostgreSQL18Config()
+	versionService := NewPostgreSQL18VersionService(db, &config.VersionCompatibility)
+
+	// 生成兼容性报告
+	return versionService.GetCompatibilityReport(ctx)
 }
 
 // configureAsyncIO 配置异步I/O

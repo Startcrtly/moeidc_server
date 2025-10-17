@@ -266,35 +266,24 @@ func (o *StartupOrchestrator) initializeContextServices(ctx context.Context) err
 func (o *StartupOrchestrator) registerHealthChecks(ctx context.Context) error {
 	o.logger.Info("Registering health checks...")
 
-	// 注册数据库健康检查
-	var db *gorm.DB
-	if err := o.container.Resolve("database", &db); err == nil {
-		dbChecker := monitoring.NewDatabaseHealthChecker(db)
-		o.healthManager.AddChecker(dbChecker)
-	}
-
-	// 注册PostgreSQL 18增强健康检查
-	var enhancedDB interface{}
-	if err := o.container.Resolve("enhanced_database", &enhancedDB); err == nil {
-		if pg18DB, ok := enhancedDB.(persistence.PostgreSQL18Database); ok {
-			// 注册基础PostgreSQL 18健康检查器
-			pg18Checker := monitoring.NewPostgreSQL18HealthChecker(pg18DB)
-			o.healthManager.AddChecker(pg18Checker)
-
-			// 如果已有基础数据库健康检查器，创建增强版本
-			if db != nil {
-				baseChecker := monitoring.NewDatabaseHealthChecker(db)
-				enhancedChecker := monitoring.NewEnhancedDatabaseHealthChecker(
-					baseChecker,
-					pg18DB,
-					&LoggerAdapter{logger: o.logger},
-				)
-				o.healthManager.AddChecker(enhancedChecker)
-				o.logger.Info("Enhanced database health checker registered")
-			}
-
-			o.logger.Info("PostgreSQL 18 enhanced health checker registered")
+	// 注册PostgreSQL 18增强健康检查器（集成监控功能）
+	var pg18HealthChecker *monitoring.PostgreSQL18HealthChecker
+	if err := o.container.Resolve("shared.postgresql18_health_check", &pg18HealthChecker); err == nil {
+		// 获取监控服务并设置到健康检查器中
+		var monitoringService *monitoring.PostgreSQL18MonitoringService
+		if err := o.container.Resolve("shared.postgresql18_monitoring", &monitoringService); err == nil {
+			pg18HealthChecker.SetMonitoringService(monitoringService)
+			o.logger.Info("PostgreSQL 18 monitoring service integrated with health checker")
+		} else {
+			o.logger.Warn("PostgreSQL 18 monitoring service not available for health checks",
+				logging.NewField("error", err.Error()))
 		}
+
+		o.healthManager.AddChecker(pg18HealthChecker)
+		o.logger.Info("PostgreSQL 18 enhanced health checker registered with monitoring integration")
+	} else {
+		o.logger.Error("Failed to resolve PostgreSQL 18 health checker",
+			logging.NewField("error", err.Error()))
 	}
 
 	// 注册事件总线健康检查

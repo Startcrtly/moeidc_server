@@ -7,10 +7,12 @@ import (
 	"strings"
 	"time"
 
+	"moeserver/internal/contexts/auth/application"
 	"moeserver/internal/contexts/rbac/domain"
 	sharedDomain "moeserver/shared/domain"
 	"moeserver/shared/infrastructure/persistence"
 
+	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 )
 
@@ -72,27 +74,89 @@ func (r *RBACRepository) SaveRole(ctx context.Context, role *domain.Role) error 
 		var existing RoleModel
 		err := tx.Where("id = ?", model.ID).First(&existing).Error
 
+		// 提取用户上下文信息用于审计
+		userContext := r.extractUserContext(ctx)
+
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			// 创建新记录
-			if createErr := tx.Create(model).Error; createErr != nil {
-				return fmt.Errorf("failed to create role: %w", createErr)
+			// 创建新记录 - Use RETURNING NEW for INSERT
+			if r.tracker != nil {
+				data := map[string]interface{}{
+					"id":          model.ID,
+					"name":        model.Name,
+					"description": model.Description,
+					"is_active":   model.IsActive,
+					"created_at":  model.CreatedAt,
+					"updated_at":  model.UpdatedAt,
+					"version":     model.Version,
+				}
+
+				result, trackErr := r.tracker.TrackInsert(ctx, "roles", data, userContext)
+				if trackErr != nil {
+					// Fall back to standard GORM create
+					if createErr := tx.Create(model).Error; createErr != nil {
+						return fmt.Errorf("failed to create role: %w", createErr)
+					}
+				} else {
+					// Log the audit result
+					fmt.Printf("Role created with audit: %d rows affected\n", result.RowsAffected)
+				}
+			} else {
+				// Standard GORM create
+				if createErr := tx.Create(model).Error; createErr != nil {
+					return fmt.Errorf("failed to create role: %w", createErr)
+				}
 			}
 		} else if err != nil {
 			return fmt.Errorf("failed to check existing role: %w", err)
 		} else {
-			// 更新现有记录
-			if updateErr := tx.Model(&existing).Updates(model).Error; updateErr != nil {
-				return fmt.Errorf("failed to update role: %w", updateErr)
+			// 更新现有记录 - Use RETURNING OLD, NEW for UPDATE
+			if r.tracker != nil {
+				updates := map[string]interface{}{
+					"name":        model.Name,
+					"description": model.Description,
+					"is_active":   model.IsActive,
+					"updated_at":  model.UpdatedAt,
+					"version":     model.Version,
+				}
+
+				result, trackErr := r.tracker.TrackUpdate(ctx, "roles", updates, "id = $1", []interface{}{model.ID}, userContext)
+				if trackErr != nil {
+					// Fall back to standard GORM update
+					if updateErr := tx.Model(&existing).Updates(model).Error; updateErr != nil {
+						return fmt.Errorf("failed to update role: %w", updateErr)
+					}
+				} else {
+					// Log the audit result
+					fmt.Printf("Role updated with audit: %d rows affected\n", result.RowsAffected)
+				}
+			} else {
+				// Standard GORM update
+				if updateErr := tx.Model(&existing).Updates(model).Error; updateErr != nil {
+					return fmt.Errorf("failed to update role: %w", updateErr)
+				}
 			}
 		}
 
 		// 保存角色权限关联
-		// 先删除现有的权限关联
-		if err := tx.Where("role_id = ?", model.ID).Delete(&RolePermissionModel{}).Error; err != nil {
-			return fmt.Errorf("failed to delete existing role permissions: %w", err)
+		// 先删除现有的权限关联 - Use RETURNING OLD for DELETE
+		if r.tracker != nil {
+			result, trackErr := r.tracker.TrackDelete(ctx, "role_permissions", "role_id = $1", []interface{}{model.ID}, userContext)
+			if trackErr != nil {
+				// Fall back to standard GORM delete
+				if err := tx.Where("role_id = ?", model.ID).Delete(&RolePermissionModel{}).Error; err != nil {
+					return fmt.Errorf("failed to delete existing role permissions: %w", err)
+				}
+			} else {
+				fmt.Printf("Role permissions deleted with audit: %d rows affected\n", result.RowsAffected)
+			}
+		} else {
+			// Standard GORM delete
+			if err := tx.Where("role_id = ?", model.ID).Delete(&RolePermissionModel{}).Error; err != nil {
+				return fmt.Errorf("failed to delete existing role permissions: %w", err)
+			}
 		}
 
-		// 添加新的权限关联
+		// 添加新的权限关联 - Use RETURNING NEW for INSERT
 		permissions := role.Permissions()
 		for _, permissionID := range permissions {
 			rolePermission := &RolePermissionModel{
@@ -100,8 +164,28 @@ func (r *RBACRepository) SaveRole(ctx context.Context, role *domain.Role) error 
 				PermissionID: permissionID.Value(),
 				AssignedAt:   time.Now().UnixMilli(),
 			}
-			if err := tx.Create(rolePermission).Error; err != nil {
-				return fmt.Errorf("failed to create role permission: %w", err)
+
+			if r.tracker != nil {
+				data := map[string]interface{}{
+					"role_id":       rolePermission.RoleID,
+					"permission_id": rolePermission.PermissionID,
+					"assigned_at":   rolePermission.AssignedAt,
+				}
+
+				result, trackErr := r.tracker.TrackInsert(ctx, "role_permissions", data, userContext)
+				if trackErr != nil {
+					// Fall back to standard GORM create
+					if err := tx.Create(rolePermission).Error; err != nil {
+						return fmt.Errorf("failed to create role permission: %w", err)
+					}
+				} else {
+					fmt.Printf("Role permission created with audit: %d rows affected\n", result.RowsAffected)
+				}
+			} else {
+				// Standard GORM create
+				if err := tx.Create(rolePermission).Error; err != nil {
+					return fmt.Errorf("failed to create role permission: %w", err)
+				}
 			}
 		}
 
@@ -168,19 +252,54 @@ func (r *RBACRepository) FindActiveRoles(ctx context.Context) ([]*domain.Role, e
 // DeleteRole 删除角色
 func (r *RBACRepository) DeleteRole(ctx context.Context, id *domain.RoleID) error {
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		// 先删除角色权限关联
-		if err := tx.Where("role_id = ?", id.Value()).Delete(&RolePermissionModel{}).Error; err != nil {
-			return fmt.Errorf("failed to delete role permissions: %w", err)
+		// 提取用户上下文信息用于审计
+		userContext := r.extractUserContext(ctx)
+
+		// 先删除角色权限关联 - Use RETURNING OLD for DELETE
+		if r.tracker != nil {
+			result, trackErr := r.tracker.TrackDelete(ctx, "role_permissions", "role_id = $1", []interface{}{id.Value()}, userContext)
+			if trackErr != nil {
+				// Fall back to standard GORM delete
+				if err := tx.Where("role_id = ?", id.Value()).Delete(&RolePermissionModel{}).Error; err != nil {
+					return fmt.Errorf("failed to delete role permissions: %w", err)
+				}
+			} else {
+				fmt.Printf("Role permissions deleted with audit: %d rows affected\n", result.RowsAffected)
+			}
+		} else {
+			// Standard GORM delete
+			if err := tx.Where("role_id = ?", id.Value()).Delete(&RolePermissionModel{}).Error; err != nil {
+				return fmt.Errorf("failed to delete role permissions: %w", err)
+			}
 		}
 
-		// 删除角色
-		result := tx.Delete(&RoleModel{}, "id = ?", id.Value())
-		if result.Error != nil {
-			return fmt.Errorf("failed to delete role: %w", result.Error)
-		}
-
-		if result.RowsAffected == 0 {
-			return sharedDomain.NewNotFoundError("role")
+		// 删除角色 - Use RETURNING OLD for DELETE
+		if r.tracker != nil {
+			result, trackErr := r.tracker.TrackDelete(ctx, "roles", "id = $1", []interface{}{id.Value()}, userContext)
+			if trackErr != nil {
+				// Fall back to standard GORM delete
+				result := tx.Delete(&RoleModel{}, "id = ?", id.Value())
+				if result.Error != nil {
+					return fmt.Errorf("failed to delete role: %w", result.Error)
+				}
+				if result.RowsAffected == 0 {
+					return sharedDomain.NewNotFoundError("role")
+				}
+			} else {
+				fmt.Printf("Role deleted with audit: %d rows affected\n", result.RowsAffected)
+				if result.RowsAffected == 0 {
+					return sharedDomain.NewNotFoundError("role")
+				}
+			}
+		} else {
+			// Standard GORM delete
+			result := tx.Delete(&RoleModel{}, "id = ?", id.Value())
+			if result.Error != nil {
+				return fmt.Errorf("failed to delete role: %w", result.Error)
+			}
+			if result.RowsAffected == 0 {
+				return sharedDomain.NewNotFoundError("role")
+			}
 		}
 
 		return nil
@@ -381,21 +500,70 @@ func (r *RBACRepository) GetCommonRoles(ctx context.Context, limit int) ([]*doma
 func (r *RBACRepository) SavePermission(ctx context.Context, permission *domain.Permission) error {
 	model := r.permissionToModel(permission)
 
+	// 提取用户上下文信息用于审计
+	userContext := r.extractUserContext(ctx)
+
 	// 检查是否存在
 	var existing PermissionModel
 	err := r.db.WithContext(ctx).Where("id = ?", model.ID).First(&existing).Error
 
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		// 创建新记录
-		if createErr := r.db.WithContext(ctx).Create(model).Error; createErr != nil {
-			return fmt.Errorf("failed to create permission: %w", createErr)
+		// 创建新记录 - Use RETURNING NEW for INSERT
+		if r.tracker != nil {
+			data := map[string]interface{}{
+				"id":          model.ID,
+				"code":        model.Code,
+				"name":        model.Name,
+				"description": model.Description,
+				"resource":    model.Resource,
+				"action":      model.Action,
+				"created_at":  model.CreatedAt,
+			}
+
+			result, trackErr := r.tracker.TrackInsert(ctx, "permissions", data, userContext)
+			if trackErr != nil {
+				// Fall back to standard GORM create
+				if createErr := r.db.WithContext(ctx).Create(model).Error; createErr != nil {
+					return fmt.Errorf("failed to create permission: %w", createErr)
+				}
+			} else {
+				// Log the audit result
+				fmt.Printf("Permission created with audit: %d rows affected\n", result.RowsAffected)
+			}
+		} else {
+			// Standard GORM create
+			if createErr := r.db.WithContext(ctx).Create(model).Error; createErr != nil {
+				return fmt.Errorf("failed to create permission: %w", createErr)
+			}
 		}
 	} else if err != nil {
 		return fmt.Errorf("failed to check existing permission: %w", err)
 	} else {
-		// 更新现有记录
-		if updateErr := r.db.WithContext(ctx).Model(&existing).Updates(model).Error; updateErr != nil {
-			return fmt.Errorf("failed to update permission: %w", updateErr)
+		// 更新现有记录 - Use RETURNING OLD, NEW for UPDATE
+		if r.tracker != nil {
+			updates := map[string]interface{}{
+				"code":        model.Code,
+				"name":        model.Name,
+				"description": model.Description,
+				"resource":    model.Resource,
+				"action":      model.Action,
+			}
+
+			result, trackErr := r.tracker.TrackUpdate(ctx, "permissions", updates, "id = $1", []interface{}{model.ID}, userContext)
+			if trackErr != nil {
+				// Fall back to standard GORM update
+				if updateErr := r.db.WithContext(ctx).Model(&existing).Updates(model).Error; updateErr != nil {
+					return fmt.Errorf("failed to update permission: %w", updateErr)
+				}
+			} else {
+				// Log the audit result
+				fmt.Printf("Permission updated with audit: %d rows affected\n", result.RowsAffected)
+			}
+		} else {
+			// Standard GORM update
+			if updateErr := r.db.WithContext(ctx).Model(&existing).Updates(model).Error; updateErr != nil {
+				return fmt.Errorf("failed to update permission: %w", updateErr)
+			}
 		}
 	}
 
@@ -449,19 +617,54 @@ func (r *RBACRepository) FindAllPermissions(ctx context.Context) ([]*domain.Perm
 // DeletePermission 删除权限
 func (r *RBACRepository) DeletePermission(ctx context.Context, id *domain.PermissionID) error {
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		// 先删除角色权限关联
-		if err := tx.Where("permission_id = ?", id.Value()).Delete(&RolePermissionModel{}).Error; err != nil {
-			return fmt.Errorf("failed to delete role permissions: %w", err)
+		// 提取用户上下文信息用于审计
+		userContext := r.extractUserContext(ctx)
+
+		// 先删除角色权限关联 - Use RETURNING OLD for DELETE
+		if r.tracker != nil {
+			result, trackErr := r.tracker.TrackDelete(ctx, "role_permissions", "permission_id = $1", []interface{}{id.Value()}, userContext)
+			if trackErr != nil {
+				// Fall back to standard GORM delete
+				if err := tx.Where("permission_id = ?", id.Value()).Delete(&RolePermissionModel{}).Error; err != nil {
+					return fmt.Errorf("failed to delete role permissions: %w", err)
+				}
+			} else {
+				fmt.Printf("Role permissions deleted with audit: %d rows affected\n", result.RowsAffected)
+			}
+		} else {
+			// Standard GORM delete
+			if err := tx.Where("permission_id = ?", id.Value()).Delete(&RolePermissionModel{}).Error; err != nil {
+				return fmt.Errorf("failed to delete role permissions: %w", err)
+			}
 		}
 
-		// 删除权限
-		result := tx.Delete(&PermissionModel{}, "id = ?", id.Value())
-		if result.Error != nil {
-			return fmt.Errorf("failed to delete permission: %w", result.Error)
-		}
-
-		if result.RowsAffected == 0 {
-			return sharedDomain.NewNotFoundError("permission")
+		// 删除权限 - Use RETURNING OLD for DELETE
+		if r.tracker != nil {
+			result, trackErr := r.tracker.TrackDelete(ctx, "permissions", "id = $1", []interface{}{id.Value()}, userContext)
+			if trackErr != nil {
+				// Fall back to standard GORM delete
+				result := tx.Delete(&PermissionModel{}, "id = ?", id.Value())
+				if result.Error != nil {
+					return fmt.Errorf("failed to delete permission: %w", result.Error)
+				}
+				if result.RowsAffected == 0 {
+					return sharedDomain.NewNotFoundError("permission")
+				}
+			} else {
+				fmt.Printf("Permission deleted with audit: %d rows affected\n", result.RowsAffected)
+				if result.RowsAffected == 0 {
+					return sharedDomain.NewNotFoundError("permission")
+				}
+			}
+		} else {
+			// Standard GORM delete
+			result := tx.Delete(&PermissionModel{}, "id = ?", id.Value())
+			if result.Error != nil {
+				return fmt.Errorf("failed to delete permission: %w", result.Error)
+			}
+			if result.RowsAffected == 0 {
+				return sharedDomain.NewNotFoundError("permission")
+			}
 		}
 
 		return nil
@@ -1101,4 +1304,55 @@ func (r *RBACRepository) FindRolesGrantingPermission(ctx context.Context, userID
 	}
 
 	return roleNames, nil
+}
+
+// ============================================================================
+// 辅助方法
+// ============================================================================
+
+// extractUserContext 从上下文中提取用户信息用于审计
+func (r *RBACRepository) extractUserContext(ctx context.Context) map[string]string {
+	userContext := map[string]string{
+		"user_id":    "system",
+		"ip_address": "127.0.0.1",
+		"user_agent": "system",
+	}
+
+	// 尝试从上下文中提取Gin上下文
+	if ginCtx, ok := ctx.Value("gin_context").(*gin.Context); ok {
+		// 提取用户ID
+		if userID := application.GetCurrentUserID(ginCtx); userID != "" {
+			userContext["user_id"] = userID
+		}
+
+		// 提取客户端信息
+		clientInfo := application.ExtractClientInfo(ginCtx)
+		if clientInfo.IPAddress != "" {
+			userContext["ip_address"] = clientInfo.IPAddress
+		}
+		if clientInfo.UserAgent != "" {
+			userContext["user_agent"] = clientInfo.UserAgent
+		}
+	}
+
+	// 尝试从标准上下文值中提取
+	if userID := ctx.Value("user_id"); userID != nil {
+		if userIDStr, ok := userID.(string); ok && userIDStr != "" {
+			userContext["user_id"] = userIDStr
+		}
+	}
+
+	if clientIP := ctx.Value("client_ip"); clientIP != nil {
+		if clientIPStr, ok := clientIP.(string); ok && clientIPStr != "" {
+			userContext["ip_address"] = clientIPStr
+		}
+	}
+
+	if userAgent := ctx.Value("user_agent"); userAgent != nil {
+		if userAgentStr, ok := userAgent.(string); ok && userAgentStr != "" {
+			userContext["user_agent"] = userAgentStr
+		}
+	}
+
+	return userContext
 }

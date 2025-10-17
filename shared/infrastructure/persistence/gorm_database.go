@@ -28,7 +28,7 @@ type DatabaseConfig struct {
 	PostgreSQL18 *PostgreSQL18Config `yaml:"postgresql18" json:"postgresql18"`
 }
 
-// GormDatabase GORM数据库包装器
+// GormDatabase GORM数据库包装器 - 基础GORM实现
 type GormDatabase struct {
 	db *gorm.DB
 }
@@ -38,7 +38,7 @@ type GormTransaction struct {
 	tx *gorm.DB
 }
 
-// NewGormDatabase 创建新的数据库连接
+// NewGormDatabase 创建新的数据库连接 - 基础GORM实现
 func NewGormDatabase(cfg DatabaseConfig) (*GormDatabase, error) {
 	var dialector gorm.Dialector
 
