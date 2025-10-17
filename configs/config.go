@@ -80,6 +80,7 @@ type AuthConfig struct {
 	TrustedProxy TrustedProxyConfig `yaml:"trusted_proxy" env:"TRUSTED_PROXY"`
 	Session      SessionConfig      `yaml:"session" env:"SESSION"`
 	Security     SecurityConfig     `yaml:"security" env:"SECURITY"`
+	TOTP         TOTPConfig         `yaml:"totp" env:"TOTP"`
 }
 
 // JWTConfig JWT配置
@@ -198,4 +199,41 @@ type TokenBlacklistDatabaseConfig struct {
 	// 性能监控配置
 	MetricsEnabled     bool          `yaml:"metrics_enabled" env:"METRICS_ENABLED" default:"true"`
 	SlowQueryThreshold time.Duration `yaml:"slow_query_threshold" env:"SLOW_QUERY_THRESHOLD" default:"100ms"`
+}
+
+// TOTPConfig TOTP双因子认证配置
+type TOTPConfig struct {
+	// 基础TOTP参数
+	Issuer    string `yaml:"issuer" env:"TOTP_ISSUER" default:"MoeServer"`
+	Algorithm string `yaml:"algorithm" env:"TOTP_ALGORITHM" default:"SHA1"`
+	Digits    int    `yaml:"digits" env:"TOTP_DIGITS" default:"6"`
+	Period    int    `yaml:"period" env:"TOTP_PERIOD" default:"30"`
+	Skew      int    `yaml:"skew" env:"TOTP_SKEW" default:"1"`
+
+	// 安全配置
+	MaxAttemptsPerMinute int           `yaml:"max_attempts_per_minute" env:"TOTP_MAX_ATTEMPTS_PER_MINUTE" default:"5"`
+	LockoutDuration      time.Duration `yaml:"lockout_duration" env:"TOTP_LOCKOUT_DURATION" default:"15m"`
+	SecretEncryptionKey  string        `yaml:"secret_encryption_key" env:"TOTP_ENCRYPTION_KEY"`
+
+	// 恢复代码配置
+	RecoveryCodesCount int `yaml:"recovery_codes_count" env:"TOTP_RECOVERY_CODES_COUNT" default:"10"`
+	RecoveryCodeLength int `yaml:"recovery_code_length" env:"TOTP_RECOVERY_CODE_LENGTH" default:"8"`
+
+	// 缓存配置
+	CacheTTL          time.Duration `yaml:"cache_ttl" env:"TOTP_CACHE_TTL" default:"5m"`
+	StatusCacheTTL    time.Duration `yaml:"status_cache_ttl" env:"TOTP_STATUS_CACHE_TTL" default:"15m"`
+	UsedCodesCacheTTL time.Duration `yaml:"used_codes_cache_ttl" env:"TOTP_USED_CODES_CACHE_TTL" default:"1h"`
+
+	// QR码配置
+	QRCodeSize            int    `yaml:"qr_code_size" env:"TOTP_QR_CODE_SIZE" default:"256"`
+	QRCodeErrorCorrection string `yaml:"qr_code_error_correction" env:"TOTP_QR_CODE_ERROR_CORRECTION" default:"medium"`
+
+	// 审计日志配置
+	AuditEnabled       bool `yaml:"audit_enabled" env:"TOTP_AUDIT_ENABLED" default:"true"`
+	AuditRetentionDays int  `yaml:"audit_retention_days" env:"TOTP_AUDIT_RETENTION_DAYS" default:"90"`
+
+	// 监控配置
+	MetricsEnabled               bool `yaml:"metrics_enabled" env:"TOTP_METRICS_ENABLED" default:"true"`
+	AlertOnSuspiciousActivity    bool `yaml:"alert_on_suspicious_activity" env:"TOTP_ALERT_ON_SUSPICIOUS_ACTIVITY" default:"true"`
+	MaxFailedAttemptsBeforeAlert int  `yaml:"max_failed_attempts_before_alert" env:"TOTP_MAX_FAILED_ATTEMPTS_BEFORE_ALERT" default:"10"`
 }

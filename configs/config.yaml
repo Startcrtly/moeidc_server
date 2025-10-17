@@ -85,6 +85,42 @@ auth:
     rate_limit_enabled: true
     rate_limit_requests: 100
     rate_limit_window: "1m"
+  
+  # TOTP双因子认证配置
+  totp:
+    # 基础TOTP参数
+    issuer: "MoeServer"
+    algorithm: "SHA1"
+    digits: 6
+    period: 30
+    skew: 1
+    
+    # 安全配置
+    max_attempts_per_minute: 5
+    lockout_duration: "15m"
+    secret_encryption_key: "${TOTP_ENCRYPTION_KEY}"
+    
+    # 恢复代码配置
+    recovery_codes_count: 10
+    recovery_code_length: 8
+    
+    # 缓存配置
+    cache_ttl: "5m"
+    status_cache_ttl: "15m"
+    used_codes_cache_ttl: "1h"
+    
+    # QR码配置
+    qr_code_size: 256
+    qr_code_error_correction: "medium"
+    
+    # 审计日志配置
+    audit_enabled: true
+    audit_retention_days: 90
+    
+    # 监控配置
+    metrics_enabled: true
+    alert_on_suspicious_activity: true
+    max_failed_attempts_before_alert: 10
 
 # 令牌黑名单性能优化配置
 token_blacklist:
